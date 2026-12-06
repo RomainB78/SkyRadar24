@@ -169,6 +169,8 @@ class FlightStateTracker:
         self._override: Dict[str, str] = {"origin": "", "dest": "", "callsign": ""}
         self._adsbdb_pending: set[str] = set()
         self._simbrief_last_bg = 0.0
+        self._simbrief_bg_running = False
+        self._last_on_ground = True
         self._max_alt_ft = 0.0
         self._flown_nm = 0.0
 
@@ -194,8 +196,8 @@ class FlightStateTracker:
         o = (ofp.get("origin") or {}).get("icao") or ""
         d = (ofp.get("destination") or {}).get("icao") or ""
         cs = ofp.get("callsign") or ""
-        tm = (ofp.get("times") or {}).get("sched_out") or ""
-        return f"{o}>{d}:{cs}:{tm}:{len(ofp.get('waypoints') or [])}"
+        gen_ts = ofp.get("time_generated") or (ofp.get("times") or {}).get("sched_out") or ""
+        return f"{o}>{d}:{cs}:{gen_ts}:{len(ofp.get('waypoints') or [])}"
 
     def _resume_from_standby(self) -> None:
         self._closed_standby = False
@@ -416,10 +418,32 @@ class FlightStateTracker:
     def _maybe_refresh_simbrief_bg(self) -> None:
         now = time.time()
         sid = self.config.get("simbrief_id", "")
-        if not sid or (now - self._simbrief_last_bg) < 75.0:
+        if not sid or self._simbrief_bg_running:
+            return
+        # Fast 20s poll while parked/standby so new OFPs appear fast; relax to 180s in flight
+        interval = 20.0 if (self._closed_standby or self._last_on_ground or not self._was_airborne) else 180.0
+        if (now - self._simbrief_last_bg) < interval:
             return
         self._simbrief_last_bg = now
-        threading.Thread(target=lambda: self.simbrief.fetch_ofp(sid, force=False), daemon=True).start()
+        self._simbrief_bg_running = True
+
+        def _worker() -> None:
+            try:
+                old_sig = self._ofp_sig(self.simbrief.get_cached_ofp())
+                new_ofp = self.simbrief.fetch_ofp(sid, force=False)
+                new_sig = self._ofp_sig(new_ofp)
+                if new_sig and new_sig != old_sig:
+                    with self._lock:
+                        closed_persisted = str(self.config.get("closed_ofp_sig") or "")
+                        if closed_persisted and new_sig != closed_persisted:
+                            self.config.update({"closed_ofp_sig": ""})
+                        if self._closed_standby and new_sig != (self._closed_ofp_sig or closed_persisted):
+                            self._resume_from_standby()
+                        self._cached_state_ts = 0.0
+            finally:
+                self._simbrief_bg_running = False
+
+        threading.Thread(target=_worker, name="SimBriefBgPoll", daemon=True).start()
 
     def _sim_utc_now(self, tel: Dict[str, Any], wall_utc: dt.datetime) -> Tuple[dt.datetime, bool]:
         """Return active simulator UTC clock if custom sim time differs > 5m, else synchronized UTC."""
@@ -473,6 +497,7 @@ class FlightStateTracker:
         vs = float(tel.get("vs_fpm") or 0.0)
         hdg = float(tel.get("track_true") or tel.get("hdg_true") or 0.0)
         on_gnd = bool(float(tel.get("on_ground") or 0.0) > 0.5)
+        self._last_on_ground = on_gnd
         eng_on = bool(float(tel.get("eng1_on") or 0.0) > 0.5 or float(tel.get("eng2_on") or 0.0) > 0.5)
         now = time.time()
         sim_utc, _ = self._sim_utc_now(tel, dt.datetime.now(dt.timezone.utc))
@@ -683,12 +708,21 @@ class FlightStateTracker:
                     ofp_fn = (ofp.get("flight_number") or "").upper()
                     d_orig = haversine_nm(lat, lon, orig_ap_ofp.get("lat", 0), orig_ap_ofp.get("lon", 0)) if orig_ap_ofp.get("icao") else 9999.0
                     d_dest = haversine_nm(lat, lon, (ofp.get("destination") or {}).get("lat", 0), (ofp.get("destination") or {}).get("lon", 0))
+                    trail0 = self.trail[0] if self.trail else None
+                    d_trail0_orig = (
+                        haversine_nm(trail0["lat"], trail0["lon"], orig_ap_ofp.get("lat", 0), orig_ap_ofp.get("lon", 0))
+                        if (trail0 and orig_ap_ofp.get("icao"))
+                        else 9999.0
+                    )
                     if raw_cs and (raw_cs.upper() == ofp_cs or raw_cs.upper() == ofp_fn):
                         ofp_matches = True
-                    elif d_orig < 150.0 or d_dest < 150.0 or self._was_airborne:
-                        # Ensure callsign doesn't clearly belong to an unrelated airline if OFP differs completely
-                        ofp_matches = not raw_cs or (raw_cs[:3] == ofp_cs[:3]) or (raw_cs[:2] == ofp_fn[:2])
-                    elif not self._override["origin"] and not self._override["dest"]:
+                    elif d_orig <= 40.0 or d_trail0_orig <= 40.0:
+                        # Aircraft is parked at or departed from SimBrief origin (overrides baked livery callsigns)
+                        ofp_matches = True
+                    elif d_orig < 150.0 or (self._was_airborne and d_dest < 150.0) or self._was_airborne:
+                        # Enroute / joined midflight: keep callsign compatibility check to ignore stale yesterday OFPs
+                        ofp_matches = not raw_cs or (raw_cs[:3] == ofp_cs[:3]) or (len(ofp_fn) >= 2 and raw_cs[:2] == ofp_fn[:2])
+                    elif not raw_cs and not self._override["origin"] and not self._override["dest"]:
                         near = self.airports.find_nearest(lat, lon, max_nm=18.0)
                         if not near or near["icao"] == orig_ap_ofp.get("icao"):
                             ofp_matches = True
@@ -736,6 +770,15 @@ class FlightStateTracker:
             }
             ofp_meta: Dict[str, Any] = {}
 
+            on_gnd_now = bool(float(tel.get("on_ground") or 0.0) > 0.5) if tel else False
+            if tel:
+                self._last_on_ground = on_gnd_now
+            alt_agl_now = float(tel.get("alt_agl_ft") or 0.0) if tel else 99999.0
+            if adsb_route and tel and (on_gnd_now or alt_agl_now < 1500.0) and not self._was_airborne:
+                adsb_orig_ap = self.airports.get_airport(adsb_route.get("origin_icao") or "")
+                if adsb_orig_ap and haversine_nm(float(tel.get("lat") or 0.0), float(tel.get("lon") or 0.0), adsb_orig_ap["lat"], adsb_orig_ap["lon"]) > 35.0:
+                    adsb_route = None
+
             if self._override["origin"] or self._override["dest"]:
                 orig_icao = self._override["origin"]
                 dest_icao = self._override["dest"]
@@ -759,8 +802,6 @@ class FlightStateTracker:
                 dest_icao = adsb_route.get("dest_icao") or ""
                 ofp_meta = {"source": "Callsign Auto"}
 
-            on_gnd_now = bool(float(tel.get("on_ground") or 0.0) > 0.5) if tel else False
-            alt_agl_now = float(tel.get("alt_agl_ft") or 0.0) if tel else 99999.0
             if not orig_icao and tel and (on_gnd_now or alt_agl_now < 1500.0):
                 if self._detected_origin_icao:
                     orig_icao = self._detected_origin_icao

@@ -164,7 +164,7 @@ class SimBriefService:
 
         now = time.time()
         with self._lock:
-            if not force and uid == self._userid and self._ofp and (now - self._last_fetch) < 60.0:
+            if not force and uid == self._userid and self._ofp and (now - self._last_fetch) < 18.0:
                 return dict(self._ofp)
 
         param = f"userid={urllib.parse.quote(uid)}" if uid.isdigit() else f"username={urllib.parse.quote(uid)}"
