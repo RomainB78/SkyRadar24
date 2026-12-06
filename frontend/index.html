@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyRadar24 — MSFS Live Flight Tracker</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="stylesheet" href="/vendor/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Top Bar (Flightradar24 Inspired) -->
+  <header class="topbar">
+    <div class="brand" id="btnShowPanel" title="Afficher/Masquer le panneau vol">
+      <span class="radar-dot"></span>
+      <span class="brand-sky">SkyRadar</span><span class="brand-24">24</span>
+    </div>
+
+    <div class="sim-pill-group">
+      <div id="simStatusPill" class="sim-pill disconnected" title="État connexion SimConnect MSFS">
+        <span class="sim-led"></span>
+        <span id="simStatusText">EN ATTENTE DE MSFS</span>
+      </div>
+      <button id="btnExitReplay" class="top-btn top-btn-replay hidden" title="Quitter le Replay et revenir au vol en direct">
+        ✕ Quitter Replay
+      </button>
+    </div>
+
+    <div class="topbar-spacer"></div>
+
+    <div class="top-clock" id="utcClock">--:-- UTC</div>
+
+    <button id="btnHistory" class="top-btn" title="Historique des vols clôturés &amp; mode Replay">
+      <span>⟲</span>
+      <span>Replay / Vols</span>
+    </button>
+
+    <button id="btnSimBriefSync" class="top-btn" title="Synchroniser votre dernier plan de vol SimBrief">
+      <span class="sb-dot" id="sbDot"></span>
+      <span>SimBrief</span>
+    </button>
+
+    <div class="search-wrap">
+      <input id="airportSearchInput" type="text" placeholder="Aéroport (LFPG, CDG, LSZH...)" autocomplete="off" />
+      <span class="search-icon">🔍</span>
+      <div id="searchDropdown" class="search-dropdown hidden"></div>
+    </div>
+  </header>
+
+  <!-- Reopen Flight Card Chip when collapsed -->
+  <button id="reopenFlightChip" class="reopen-chip hidden">
+    <span class="chip-gold" id="chipCallsign">AFR19KZ</span>
+    <span id="chipRoute">CDG ✈ ZRH</span>
+  </button>
+
+  <!-- LEFT PANEL A: Active Flight Card (FR24 Replica) -->
+  <aside id="flightPanel" class="left-panel">
+    <div class="fp-header">
+      <div class="fp-header-top">
+        <div class="fp-title-row">
+          <span class="fp-callsign" id="fpCallsign">SKYSIM</span>
+          <span class="fp-badge-dark" id="fpFlightNum">---</span>
+          <span class="fp-badge-blue" id="fpAcftIcao">---</span>
+        </div>
+        <div class="fp-actions">
+          <button id="btnCloseFlight" class="icon-btn icon-btn-check" title="Clôturer &amp; archiver ce vol pour commencer un nouveau vol">✓</button>
+          <button id="btnEditRoute" class="icon-btn" title="Définir manuellement Départ / Arrivée / Callsign">✎</button>
+          <button id="btnMinimizePanel" class="icon-btn" title="Réduire le panneau">✕</button>
+        </div>
+      </div>
+      <div class="fp-sub-row">
+        <span class="fp-airline" id="fpAirline">Flight Simulator</span>
+        <span class="fp-phase-pill" id="fpPhase">EN ATTENTE</span>
+      </div>
+      <div id="flightCompleteBanner" class="complete-banner hidden">
+        <span>Atterrissage terminé —</span>
+        <button id="btnBannerCloseFlight" class="banner-close-btn">✓ Clôturer &amp; Archiver</button>
+      </div>
+    </div>
+
+    <div class="fp-body-scroll">
+      <!-- Hero Aircraft Photo / Silhouette Banner -->
+      <div class="fp-hero">
+        <img id="fpHeroImg" class="fp-hero-img hidden" alt="Aircraft" />
+        <div id="fpHeroFallback" class="fp-hero-fallback">
+          <svg viewBox="0 0 220 72" class="hero-plane-svg">
+            <path d="M22 44 L86 44 L126 16 L138 16 L112 44 L170 44 L188 30 L198 30 L187 46 L198 51 L188 53 L169 51 L112 51 L130 66 L118 66 L86 51 L30 51 C21 51 16 47 22 44 Z" fill="rgba(255,255,255,0.22)" stroke="rgba(244,196,48,0.65)" stroke-width="1.3"/>
+          </svg>
+        </div>
+        <div class="fp-hero-overlay">
+          <span class="hero-tag" id="fpHeroReg">REG ---</span>
+          <span class="hero-tag hero-tag-dark" id="fpHeroSqk">SQK 2000</span>
+        </div>
+      </div>
+
+      <!-- Airport Pair Header (Clickable for METAR/TAF!) -->
+      <div class="fp-route-card">
+        <div class="fp-airports-grid">
+          <button class="ap-btn" id="btnOrigAirport" title="Cliquer pour ouvrir METAR / TAF Départ">
+            <span class="ap-code" id="origCode">---</span>
+            <span class="ap-city" id="origCity">DÉPART</span>
+            <span class="ap-sub" id="origSub">Cliquer pour Météo</span>
+          </button>
+
+          <div class="route-arrow-center">
+            <div class="route-plane-circle">✈</div>
+          </div>
+
+          <button class="ap-btn" id="btnDestAirport" title="Cliquer pour ouvrir METAR / TAF Arrivée">
+            <span class="ap-code" id="destCode">---</span>
+            <span class="ap-city" id="destCity">ARRIVÉE</span>
+            <span class="ap-sub" id="destSub">Cliquer pour Météo</span>
+          </button>
+        </div>
+
+        <div class="fp-times-grid">
+          <div class="tm-cell"><span class="tm-lbl">PRÉVU DÉP</span><span class="tm-val" id="tmSchedOut">--:--</span></div>
+          <div class="tm-cell"><span class="tm-lbl">PRÉVU ARR</span><span class="tm-val" id="tmSchedIn">--:--</span></div>
+          <div class="tm-cell"><span class="tm-lbl">DÉCOLLAGE</span><span class="tm-val" id="tmActualOut">--:--</span></div>
+          <div class="tm-cell"><span class="tm-lbl">ESTIMÉ</span><span class="tm-val tm-est"><span class="est-dot"></span><span id="tmEstIn">--:--</span></span></div>
+        </div>
+
+        <div class="fp-progress-wrap">
+          <div class="fp-progress-track">
+            <div class="fp-progress-fill" id="fpProgFill"></div>
+            <div class="fp-progress-plane" id="fpProgPlane">✈</div>
+          </div>
+          <div class="fp-progress-labels">
+            <span id="fpFlownInfo">-- NM, --:--</span>
+            <span id="fpRemInfo">-- NM, dans --:--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Accordion 1: Aircraft & Flight Info -->
+      <section class="accordion-sec">
+        <button class="acc-header" data-acc="accAcft">
+          <span>✈ Infos appareil &amp; plan de vol</span>
+          <span class="acc-chev">▾</span>
+        </button>
+        <div class="acc-body" id="accAcft">
+          <div class="kv-grid">
+            <div class="kv-item kv-wide">
+              <span class="kv-k">APPAREIL</span>
+              <span class="kv-v" id="valAcftType">---</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">IMMATRICULATION</span>
+              <span class="kv-v" id="valReg">---</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">SQUAWK / XPDR</span>
+              <span class="kv-v" id="valXpdr">---</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">CROISIÈRE PRÉVUE</span>
+              <span class="kv-v" id="valCruiseInfo">---</span>
+            </div>
+            <div class="kv-item kv-wide" id="ofpExtraBox">
+              <span class="kv-k">PLAN DE VOL (SOURCE : <span id="valPlanSrc">AUTO</span>)</span>
+              <span class="kv-v kv-mono" id="valRouteStr">Aucune route chargée</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Accordion 2: Live Telemetry (Baro / GPS / Speeds / Wind) -->
+      <section class="accordion-sec">
+        <button class="acc-header" data-acc="accTel">
+          <span>📡 Télémétrie en direct</span>
+          <span class="acc-chev">▾</span>
+        </button>
+        <div class="acc-body" id="accTel">
+          <div class="kv-grid">
+            <div class="kv-item">
+              <span class="kv-k">ALTITUDE BARO</span>
+              <span class="kv-v kv-big" id="valAltBaro">0 ft</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">VITESSE VERTICALE</span>
+              <span class="kv-v kv-big" id="valVS">0 fpm</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">ALTITUDE GPS / AGL</span>
+              <span class="kv-v" id="valAltGpsAgl">0 / 0 ft</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">ROUTE / CAP (TRK/HDG)</span>
+              <span class="kv-v" id="valTrackHdg">000° / 000°</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">VITESSE SOL (GS)</span>
+              <span class="kv-v kv-big" id="valGS">0 kt</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">IAS / TAS / MACH</span>
+              <span class="kv-v" id="valAirspeeds">0 / 0 kt</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">VENT / TEMP (OAT)</span>
+              <span class="kv-v" id="valWindOat">---</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">QNH / FCU AP</span>
+              <span class="kv-v" id="valQnhAp">1013 hPa</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">CARBURANT (FOB)</span>
+              <span class="kv-v" id="valFuel">---</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">PROCHAIN POINT GPS</span>
+              <span class="kv-v" id="valNextWp">---</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Accordion 3: Speed & Altitude Graph -->
+      <section class="accordion-sec">
+        <button class="acc-header" data-acc="accChart">
+          <span>📈 Graphique Vitesse &amp; Altitude</span>
+          <span class="acc-chev">▾</span>
+        </button>
+        <div class="acc-body" id="accChart">
+          <div class="chart-legend">
+            <span class="leg-alt">● Altitude (<span id="lblAltUnit">ft</span>)</span>
+            <span class="leg-gs">● Vitesse sol (<span id="lblSpdUnit">kt</span>)</span>
+            <span class="chart-readout" id="chartHoverReadout"></span>
+          </div>
+          <canvas id="telemetryChart" width="308" height="118"></canvas>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- LEFT PANEL B: Airport Weather Card (FR24 METAR / TAF Replica) -->
+  <aside id="airportPanel" class="left-panel airport-panel hidden">
+    <div class="ap-header-dark">
+      <div class="ap-head-top">
+        <button id="btnBackToFlight" class="ap-back-btn" title="Revenir à la fiche vol">← Vol</button>
+        <div class="ap-head-actions">
+          <button id="btnCenterAirport" class="icon-btn" title="Centrer la carte sur cet aéroport">📍</button>
+          <button id="btnRefreshAirport" class="icon-btn" title="Rafraîchir METAR / TAF">↻</button>
+          <button id="btnCloseAirport" class="icon-btn" title="Fermer">✕</button>
+        </div>
+      </div>
+      <div class="ap-gold-name" id="apTitleName">Airport</div>
+      <div class="ap-codes-row">
+        <span class="ap-country-badge" id="apCountry">--</span>
+        <span class="ap-iata-icao" id="apIataIcao">--- / ----</span>
+        <span class="flt-cat-badge" id="apFltCat">VFR</span>
+      </div>
+      <div class="ap-time-elev" id="apTimeElev">--:-- LT | Elev. -- ft</div>
+    </div>
+
+    <div class="fp-body-scroll ap-scroll-light">
+      <div class="ap-photo-banner" id="apBannerBox">
+        <img id="apPhotoImg" class="ap-photo-img hidden" alt="Airport" />
+        <div id="apBannerFallback" class="ap-banner-fallback">
+          <span id="apBannerCode">LFPG</span>
+        </div>
+      </div>
+
+      <!-- Trio Metrics (Conditions | Temp | Wind) -->
+      <div class="wx-trio">
+        <div class="wx-card">
+          <span class="wx-label">CONDITIONS</span>
+          <div id="wxCondIcon" class="wx-icon-box"></div>
+          <span class="wx-main-sm" id="wxCondLabel">---</span>
+        </div>
+        <div class="wx-card">
+          <span class="wx-label">TEMPÉRATURE</span>
+          <span class="wx-big-temp" id="wxTemp">--°C</span>
+        </div>
+        <div class="wx-card">
+          <span class="wx-label">VENT</span>
+          <div class="wind-arrow-wrap">
+            <svg id="wxWindArrow" viewBox="0 0 36 36" class="wind-arrow-svg">
+              <path d="M18 4 L18 29 M18 29 L11 21 M18 29 L25 21" stroke="#2c3540" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            </svg>
+          </div>
+          <span class="wx-wind-sub" id="wxWindText">---</span>
+        </div>
+      </div>
+
+      <!-- Extended Baro / Dewpoint / Humidity / Vis -->
+      <div class="wx-sub-strip">
+        <div class="wx-sub-card">
+          <span class="wx-label">PRESSION (QNH)</span>
+          <span class="wx-sub-val" id="wxQnh">-- hPa</span>
+        </div>
+        <div class="wx-sub-card">
+          <span class="wx-label">POINT DE ROSÉE</span>
+          <span class="wx-sub-val" id="wxDewp">-- °C</span>
+        </div>
+        <div class="wx-sub-card">
+          <span class="wx-label">HUMIDITÉ</span>
+          <span class="wx-sub-val" id="wxHum">--%</span>
+        </div>
+        <div class="wx-sub-card">
+          <span class="wx-label">VISIBILITÉ</span>
+          <span class="wx-sub-val" id="wxVis">--</span>
+        </div>
+      </div>
+
+      <!-- LATEST METAR -->
+      <div class="wx-report-card">
+        <div class="wx-rep-head">
+          <span>DERNIER METAR</span>
+          <span class="wx-age" id="metarAge">---</span>
+        </div>
+        <pre class="wx-raw-code" id="metarRaw">Chargement METAR...</pre>
+        <div class="wx-decoded" id="metarDecoded"></div>
+      </div>
+
+      <!-- TAF FORECAST -->
+      <div class="wx-report-card">
+        <div class="wx-rep-head">
+          <span>TAF (PRÉVISIONS AÉROPORT)</span>
+          <span class="wx-age" id="tafSource">NOAA</span>
+        </div>
+        <div class="taf-blocks" id="tafBlocks">
+          <div class="taf-empty">Chargement TAF...</div>
+        </div>
+      </div>
+
+      <div class="ap-quick-set">
+        <button id="btnSetAsOrig" class="btn-secondary">Définir comme Départ</button>
+        <button id="btnSetAsDest" class="btn-primary">Définir comme Arrivée</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT FLOATING CONTROLS DOCK -->
+  <div class="right-dock">
+    <button id="btnRecenter" class="dock-btn active" title="Recadrer sur l'avion & activer le suivi">
+      <span>🎯</span>
+      <span class="dock-lbl">Avion</span>
+    </button>
+    <button id="btnFitRoute" class="dock-btn" title="Voir toute la route Départ → Avion → Arrivée">
+      <span>🗺</span>
+      <span class="dock-lbl">Route</span>
+    </button>
+    <div class="dock-sep"></div>
+    <button id="btnZoomIn" class="dock-btn dock-compact" title="Zoomer">+</button>
+    <button id="btnZoomOut" class="dock-btn dock-compact" title="Dézoomer">−</button>
+    <div class="dock-sep"></div>
+    <button id="btnToggleLayers" class="dock-btn" title="Fond de carte & couches">
+      <span>🗺️</span>
+      <span class="dock-lbl">Carte</span>
+    </button>
+    <button id="btnSettings" class="dock-btn" title="Paramètres (SimBrief ID, Unités, VRAM)">
+      <span>⚙</span>
+      <span class="dock-lbl">Régl.</span>
+    </button>
+  </div>
+
+  <!-- Layer Switcher Popover -->
+  <div id="layersPopover" class="popover-card hidden">
+    <div class="pop-title">Fond de carte (sans clé API)</div>
+    <div class="style-grid" id="mapStyleButtons">
+      <button class="style-opt" data-style="fr24">FR24 Radar (Défaut)</button>
+      <button class="style-opt" data-style="fr24_atlas">FR24 Routes / Atlas</button>
+      <button class="style-opt" data-style="osm">OSM Pistes / Taxis</button>
+      <button class="style-opt" data-style="dark">Radar Nuit (Dark)</button>
+      <button class="style-opt" data-style="sat">Satellite</button>
+    </div>
+    <div class="pop-sep"></div>
+    <div class="pop-title">Couches &amp; Tracé</div>
+    <label class="chk-row"><input type="checkbox" id="chkWaypoints" checked /> Points route SimBrief (waypoints)</label>
+    <label class="chk-row"><input type="checkbox" id="chkGreatCircle" checked /> Ligne pointillée destination</label>
+    <label class="chk-row"><input type="checkbox" id="chkAiTraffic" checked /> Trafic aérien MSFS (FSLTL / IA)</label>
+    <button id="btnClearTrail" class="btn-danger-sm">Effacer le tracé du vol</button>
+  </div>
+
+  <!-- Altitude Color Scale Legend (Bottom Center-Right) -->
+  <div class="alt-legend">
+    <span class="alt-leg-title">ALTITUDE</span>
+    <div class="alt-bar"></div>
+    <div class="alt-stops">
+      <span>SOL</span>
+      <span>1.5k</span>
+      <span>6k</span>
+      <span>15k</span>
+      <span>26k</span>
+      <span>38k+ ft</span>
+    </div>
+  </div>
+
+  <!-- Trail Hover Tooltip -->
+  <div id="trailTooltip" class="trail-tooltip hidden"></div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span>Paramètres SkyRadar24</span>
+        <button id="btnCloseSettings" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="fld-lbl">SimBrief Pilot ID ou Nom d'utilisateur</label>
+        <input id="inpSimbriefId" class="fld-inp" type="text" placeholder="ex: 1411381" />
+
+        <label class="fld-lbl">Unités d'affichage</label>
+        <select id="selUnits" class="fld-inp">
+          <option value="aviation">Aviation (kt / ft / NM)</option>
+          <option value="metric">Mixte Métrique (km/h / m &amp; ft / km)</option>
+        </select>
+
+        <label class="chk-row chk-box">
+          <input type="checkbox" id="chkAutostartMsfs" checked />
+          <span>Lancer automatiquement au démarrage de MSFS 2024</span>
+        </label>
+        <label class="chk-row chk-box">
+          <input type="checkbox" id="chkCloseToTray" checked />
+          <span>Réduire en arrière-plan (zone de notification) à la fermeture ✕</span>
+        </label>
+        <label class="chk-row chk-box">
+          <input type="checkbox" id="chkLowVram" checked />
+          <span>Mode Zéro VRAM (--disable-gpu pour économiser la VRAM de MSFS)</span>
+        </label>
+        <div class="modal-hint">La modification du mode VRAM prend effet au redémarrage de SkyRadar24.</div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnSaveSettings" class="btn-primary">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Route Override Modal -->
+  <div id="routeModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span>Définir Route / Callsign manuellement</span>
+        <button id="btnCloseRouteModal" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="fld-lbl">Callsign / Numéro de vol (optionnel)</label>
+        <input id="inpOvrCallsign" class="fld-inp" type="text" placeholder="ex: AFR19KZ ou EK2" />
+        <div class="two-col">
+          <div>
+            <label class="fld-lbl">OACI Départ</label>
+            <input id="inpOvrOrig" class="fld-inp" type="text" maxlength="4" placeholder="ex: LFPO" />
+          </div>
+          <div>
+            <label class="fld-lbl">OACI Arrivée</label>
+            <input id="inpOvrDest" class="fld-inp" type="text" maxlength="4" placeholder="ex: TFFF" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot two-col-foot">
+        <button id="btnClearOverride" class="btn-secondary">Revenir en Auto</button>
+        <button id="btnApplyOverride" class="btn-primary">Appliquer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Flight History & Replay Archive Modal -->
+  <div id="historyModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-wide">
+      <div class="modal-head">
+        <span>⟲ Historique des vols &amp; Replay Flightradar24</span>
+        <button id="btnCloseHistory" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body history-body">
+        <div id="currentFlightReplayCard" class="hist-current-box hidden">
+          <div>
+            <div class="hist-title" id="histCurTitle">Vol en cours</div>
+            <div class="hist-sub" id="histCurSub">---</div>
+          </div>
+          <div class="hist-actions">
+            <button id="btnReplayCurrent" class="btn-primary">▶ Replay</button>
+            <button id="btnArchiveCurrentModal" class="btn-secondary">✓ Clôturer</button>
+          </div>
+        </div>
+        <div class="hist-sep-lbl">VOLS CLÔTURÉS ET ARCHIVÉS</div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Flightradar24 Playback Scrubber Bar -->
+  <div id="replayBar" class="replay-bar hidden">
+    <button id="btnReplayPlayPause" class="replay-play-btn" title="Lecture / Pause">⏸</button>
+    <div class="replay-speeds" id="replaySpeeds">
+      <button class="spd-btn" data-spd="1">×1</button>
+      <button class="spd-btn" data-spd="5">×5</button>
+      <button class="spd-btn active" data-spd="20">×20</button>
+      <button class="spd-btn" data-spd="60">×60</button>
+      <button class="spd-btn" data-spd="120">×120</button>
+    </div>
+    <input id="replaySlider" class="replay-slider" type="range" min="0" max="1000" value="0" />
+    <div class="replay-clock">
+      <span id="replayTimeUtc">--:--:-- UTC</span>
+      <span id="replayElapsed">+00:00:00</span>
+    </div>
+    <button id="btnReplayLive" class="replay-exit-btn">Direct ✕</button>
+  </div>
+
+  <script src="/vendor/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

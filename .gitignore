@@ -1,0 +1,12 @@
+build/
+dist/
+dist_release/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.lnk
+.vscode/
+data/SimConnect.dll
+tile_cache/
+web_profile/

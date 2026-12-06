@@ -1,0 +1,68 @@
+# SkyRadar24 — Tracker de vol léger style Flightradar24 pour MSFS 2020 / 2024
+
+**SkyRadar24** est un tracker de vol Windows ultra-léger conçu pour remplacer les clients lourds pendant vos vols Microsoft Flight Simulator 2020 & 2024 :
+- **Empreinte minimale** : 1 seul processus natif (`~230 Mo` de RAM privée), carte Leaflet 2D sans WebGL lourd et mode Zéro VRAM activé par défaut.
+- **Zéro clé API requise** : télémétrie SimConnect native + OFP SimBrief + météo NOAA (`AviationWeather` & `TGFTP`) + fonds de carte style Flightradar24 étalonnés et mis en cache localement.
+- **Tracé dégradé par altitude** : Blanc (sol/roulage) → Jaune (décollage) → Vert → Cyan → Bleu → Violet (`FL380+`), sans points parasites et fluide au zoom.
+- **Météo aéroports (METAR & TAF)** : fiche Flightradar24 cliquable sur le Départ, l'Arrivée ou n'importe quel aéroport mondial (29 306 aéroports OACI/IATA embarqués).
+- **Mode arrière-plan (Zone de notification) & Replay** : réduit dans le tray Windows comme Volanta tout en enregistrant 100 % du vol, avec clôture/archivage en fin de vol et mode **Replay** type Flightradar24 (`×1` à `×120`).
+
+---
+
+## Procédure recommandée pour chaque vol
+
+### 1. Préparer votre plan de vol (SimBrief)
+1. Générez votre OFP comme d'habitude sur **SimBrief**.
+2. Vérifiez une seule fois que votre **SimBrief Pilot ID** (ou nom d'utilisateur) est renseigné dans **⚙ Régl.** en bas à droite de SkyRadar24.
+
+### 2. Lancement automatique avec MSFS 2024
+- **Lancement auto déjà configuré** : SkyRadar24 est inscrit dans le fichier `exe.xml` de MSFS 2024 (`%APPDATA%\Microsoft Flight Simulator 2024\exe.xml`). Dès que vous lancez MSFS 2024, `SkyRadar24.exe` démarre automatiquement en tâche de fond (fenêtre réduite dans la barre des tâches) et se connecte via SimConnect.
+- **Lancement manuel** : vous pouvez aussi double-cliquer à tout moment sur `SkyRadar24.exe` (même si le vol est déjà en cours).
+
+### 3. Pendant le vol — Passer en arrière-plan sans perte de tracé
+- Cliquez sur **`✕`** (en haut à droite de la fenêtre) pour **réduire SkyRadar24 dans la zone de notification Windows** (icône radar à côté de l'horloge).
+- L'enregistrement télémétrique (position 1 Hz, altitude, vitesse, horaires, sauvegarde de sécurité `active_flight.json` toutes les 8 s) continue en arrière-plan tout en mettant l'affichage graphique en pause.
+- Double-cliquez sur l'icône radar dans la zone de notification à tout moment pour rouvrir la carte : **toute la route parcourue en arrière-plan s'affiche instantanément**.
+- Cliquez sur **🎯 Avion** pour recadrer/verrouiller le suivi, sur **🗺 Route** pour voir Départ → Avion → Arrivée, ou sur un aéroport pour consulter **METAR / TAF** en direct.
+
+### 4. Fin de vol — Clôturer et archiver le vol
+1. Une fois posé / arrivé au parking, une bannière verte **`✓ Clôturer & Archiver`** apparaît dans l'en-tête de la fiche vol (vous pouvez aussi cliquer à tout moment sur l'icône **`✓`** en haut à droite de la fiche).
+2. Le vol complet (tracé, altitudes, vitesses, horaires, statistiques) est compressé et archivé dans `%LOCALAPPDATA%\SkyRadar24\history\`, puis la trace active est réinitialisée proprement.
+
+### 5. Rejouer un vol (Mode Replay Flightradar24)
+1. Cliquez sur **`⟲ Replay / Vols`** dans la barre supérieure.
+2. Choisissez soit **le vol en cours**, soit n'importe quel **vol clôturé** de votre historique et cliquez sur **`▶ Replay`**.
+3. Utilisez la barre de lecture en bas (Play/Pause, vitesse **`×1` à `×120`**, curseur temporel) pour revoir toute la trajectoire, le dégradé d'altitude et les paramètres instant par instant.
+4. Cliquez sur **`Direct ✕`** pour revenir au suivi en direct.
+
+### 6. Enchaîner avec un nouveau vol (sans redémarrer MSFS ni SkyRadar24)
+1. Clôturez le vol terminé avec **`✓ Clôturer & Archiver`**.
+2. Générez votre nouvel OFP sur SimBrief.
+3. Cliquez sur **`SimBrief`** dans la barre haute de SkyRadar24 (ou patientez ~75 s pour la synchronisation auto).
+4. Lancez votre nouveau vol dans MSFS 2024 : le suivi, l'heure de décollage (`ACTUAL`), le chrono et le nouveau tracé démarrent proprement à zéro !
+
+> **Pour quitter définitivement le programme** : clic droit sur l'icône SkyRadar24 dans la zone de notification Windows → **`Quitter SkyRadar24`**.
+
+---
+
+## Où sont stockées vos données locales ?
+- Configuration : `%LOCALAPPDATA%\SkyRadar24\config.json`
+- Session de vol active (reprise automatique en cas de coupure) : `%LOCALAPPDATA%\SkyRadar24\active_flight.json`
+- Historique des vols clôturés : `%LOCALAPPDATA%\SkyRadar24\history\`
+- Cache local des tuiles de carte (plafonné à ~240 Mo) : `%LOCALAPPDATA%\SkyRadar24\tile_cache\`
+
+---
+
+## Développement & Compilation depuis les sources
+
+```bash
+pip install -r requirements.txt
+python main.py
+```
+
+Compilation en exécutable Windows autonome (`dist/SkyRadar24/SkyRadar24.exe`) :
+```bash
+pyinstaller --noconfirm --clean SkyRadar24.spec
+```
+
+> **Note SimConnect :** La version compilée sur Windows embarque la DLL SimConnect nécessaire ; en mode sources (`python main.py`), SkyRadar24 détecte automatiquement `SimConnect.dll` depuis le SDK MSFS 2024 ou `MSFS_AutoFPS`.
