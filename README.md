@@ -48,7 +48,7 @@
 
 ### 4. Fin de vol — Clôturer et archiver le vol
 1. À tout moment (posé, au parking ou pour couper la session), cliquez sur le bouton vert **`✓ Clôturer le vol`** en haut à droite (ou **`✓ Clôturer & Archiver ce vol`** en bas de la fiche vol, ou l'icône **`✓`**). Une bannière verte **`✓ Clôturer & Archiver`** apparaît également automatiquement après l'atterrissage.
-2. Le vol complet (tracé, altitudes, vitesses, horaires, statistiques) est compressé et archivé dans `%LOCALAPPDATA%\SkyRadar24\history\`, puis la trace active est réinitialisée proprement.
+2. Le vol complet (tracé, altitudes, vitesses, horaires, statistiques) est compressé et archivé dans `%LOCALAPPDATA%\SkyRadar24\history\`, puis la carte s'efface complètement (ni avion ni route affichés) et repasse proprement en **`EN ATTENTE DE MSFS`** jusqu'au prochain vol (nouvel OFP SimBrief, roulage/décollage ou reconnexion).
 
 ### 5. Rejouer un vol (Mode Replay Flightradar24)
 1. Cliquez sur **`⟲ Replay / Vols`** dans la barre supérieure.

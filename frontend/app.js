@@ -95,6 +95,7 @@
   let cachedWaypoints = [];
   let cachedWpSig = "";
   let isRemoteClient = false;
+  let wasInStandby = false;
 
   const localPrefs = (() => {
     try { return JSON.parse(localStorage.getItem("skyradar_prefs") || "{}"); }
@@ -449,11 +450,24 @@
       }
     }
 
-    const canClose = !st.is_replay && Boolean(sim.flight_ready_to_close);
+    const isStandby = !st.is_replay && (Boolean(sim.standby) || (!ac.has_position && !rt.origin));
+    const canClose = !st.is_replay && !isStandby && Boolean(sim.flight_ready_to_close);
     document.getElementById("btnCloseFlight").style.opacity = canClose ? "1" : "0.7";
     const btnCloseTop = document.getElementById("btnCloseFlightTop");
-    if (btnCloseTop) btnCloseTop.classList.toggle("hidden", Boolean(st.is_replay));
+    if (btnCloseTop) btnCloseTop.classList.toggle("hidden", Boolean(st.is_replay) || isStandby);
     document.getElementById("flightCompleteBanner").classList.toggle("hidden", st.is_replay || !sim.landed);
+
+    if (isStandby) {
+      wasInStandby = true;
+      document.getElementById("flightPanel").classList.add("hidden");
+      document.getElementById("reopenFlightChip").classList.add("hidden");
+    } else if (wasInStandby) {
+      wasInStandby = false;
+      hasInitialCenter = false;
+      if (document.getElementById("airportPanel").classList.contains("hidden") && cfg.panel_open !== false) {
+        document.getElementById("flightPanel").classList.remove("hidden");
+      }
+    }
 
     document.getElementById("sbDot").classList.toggle("ready", Boolean(rt.simbrief_ready));
 
@@ -709,6 +723,9 @@
       } else if (autoFollow && !isUserZooming && !map._animatingZoom) {
         map.panTo(pos, { animate: true, duration: 0.45 });
       }
+    } else if (!st.is_replay && planeMarker) {
+      map.removeLayer(planeMarker);
+      planeMarker = null;
     }
 
     // Nearby MSFS / FSLTL AI Traffic
@@ -1427,10 +1444,10 @@
     if (replay.active) return;
     const ptsCount = Array.isArray(clientTrail) ? clientTrail.length : 0;
     if (ptsCount >= 2) {
-      if (confirm("Clôturer et archiver ce vol dans votre historique (la carte repartira à zéro pour le vol suivant) ?")) {
+      if (confirm("Clôturer et archiver ce vol dans votre historique (la carte passera en attente de MSFS) ?")) {
         closeCurrentFlight(true);
       }
-    } else if (confirm("Aucun tracé suffisant à archiver (< 2 points). Réinitialiser le vol / la route en cours ?")) {
+    } else if (confirm("Clôturer ce vol et passer la carte en attente de MSFS ?")) {
       closeCurrentFlight(false);
     }
   }

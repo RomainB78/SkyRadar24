@@ -178,8 +178,65 @@ class FlightStateTracker:
         self._cached_state: Optional[Dict[str, Any]] = None
         self._cached_state_ts: float = 0.0
         self._wp_hash: str = ""
+        self._closed_standby: bool = False
+        self._closed_pos: Optional[Tuple[float, float]] = None
+        self._closed_gs: float = 0.0
+        self._closed_ofp_sig: str = ""
+        self._closed_saw_disconnect: bool = False
         self._running = False
         self._bg_thread: Optional[threading.Thread] = None
+
+    @staticmethod
+    def _ofp_sig(ofp: Optional[Dict[str, Any]]) -> str:
+        if not ofp:
+            return ""
+        o = (ofp.get("origin") or {}).get("icao") or ""
+        d = (ofp.get("destination") or {}).get("icao") or ""
+        cs = ofp.get("callsign") or ""
+        tm = (ofp.get("times") or {}).get("sched_out") or ""
+        return f"{o}>{d}:{cs}:{tm}:{len(ofp.get('waypoints') or [])}"
+
+    def _resume_from_standby(self) -> None:
+        self._closed_standby = False
+        self._closed_pos = None
+        self._closed_gs = 0.0
+        self._closed_ofp_sig = ""
+        self._closed_saw_disconnect = False
+        self._cached_state_ts = 0.0
+
+    def _check_standby_resume(self, snap: Dict[str, Any], ofp: Optional[Dict[str, Any]]) -> bool:
+        """Return True while tracker should remain in clean closed/standby waiting for next flight."""
+        if not self._closed_standby:
+            return False
+        if ofp and self._ofp_sig(ofp) != self._closed_ofp_sig:
+            self._resume_from_standby()
+            return False
+        is_conn = bool(snap.get("connected"))
+        if not is_conn:
+            self._closed_saw_disconnect = True
+            return True
+        if self._closed_saw_disconnect:
+            self._resume_from_standby()
+            return False
+        tel = snap.get("telemetry") or {}
+        if not tel:
+            return True
+        lat = float(tel.get("lat") or 0.0)
+        lon = float(tel.get("lon") or 0.0)
+        gs = float(tel.get("gs_kt") or 0.0)
+        on_gnd = bool(float(tel.get("on_ground") or 0.0) > 0.5)
+        alt_agl = float(tel.get("alt_agl_ft") or 0.0)
+        if self._closed_pos is None:
+            self._resume_from_standby()
+            return False
+        dist = haversine_nm(self._closed_pos[0], self._closed_pos[1], lat, lon)
+        if dist > 2.5:
+            self._resume_from_standby()
+            return False
+        if self._closed_gs < 10.0 and (gs >= 22.0 or dist > 0.6 or (not on_gnd and alt_agl > 100.0)):
+            self._resume_from_standby()
+            return False
+        return True
 
     def start_background_recorder(self) -> None:
         """Keep recording telemetry, timers & trail at 1Hz even when window is minimized/in tray."""
@@ -199,12 +256,15 @@ class FlightStateTracker:
         while self._running:
             try:
                 snap = self.sim.snapshot()
+                ofp = self.simbrief.get_cached_ofp()
                 tel = snap.get("telemetry") or {}
-                if tel:
-                    mode_key = "live" if snap.get("connected") else "idle"
-                    with self._lock:
+                with self._lock:
+                    in_standby = self._check_standby_resume(snap, ofp)
+                    if not in_standby and tel:
+                        mode_key = "live" if snap.get("connected") else "idle"
                         self._maybe_restore_session(tel)
                         self._record_point(tel, mode_key)
+                if not in_standby and tel:
                     self._save_session(force=False)
             except Exception:
                 pass
@@ -282,6 +342,8 @@ class FlightStateTracker:
                 "dest": (dest or "").strip().upper(),
                 "callsign": (callsign or "").strip().upper(),
             }
+            if origin or dest or callsign:
+                self._resume_from_standby()
             self._cached_state_ts = 0.0
 
     def clear_override(self) -> None:
@@ -319,6 +381,8 @@ class FlightStateTracker:
             return None
         res = self.simbrief.fetch_ofp(sid, force=force)
         with self._lock:
+            if force and res:
+                self._resume_from_standby()
             self._cached_state_ts = 0.0
         return res
 
@@ -516,6 +580,55 @@ class FlightStateTracker:
         wall_utc = dt.datetime.now(dt.timezone.utc)
 
         with self._lock:
+            if self._check_standby_resume(snap, ofp):
+                standby_dict = {
+                    "timestamp": now,
+                    "utc_str": wall_utc.strftime("%H:%M UTC"),
+                    "sim": {
+                        "connected": False,
+                        "standby": True,
+                        "sim_name": snap.get("sim_name") or "",
+                        "status_text": "EN ATTENTE DE MSFS",
+                        "last_error": "",
+                        "sim_rate": 1.0,
+                        "paused": False,
+                        "was_airborne": False,
+                        "flight_ready_to_close": False,
+                        "landed": False,
+                    },
+                    "aircraft": {
+                        "has_position": False, "lat": 0.0, "lon": 0.0,
+                        "callsign": "", "flight_number": "", "airline": "",
+                        "icao_type": "", "type_name": "", "reg": "",
+                        "heavy": False, "xpdr": "2000", "phase": "EN ATTENTE",
+                        "on_ground": True, "alt_baro_ft": 0, "alt_gps_ft": 0, "alt_agl_ft": 0,
+                        "flight_level": "0 ft", "vs_fpm": 0, "gs_kt": 0, "gs_kmh": 0,
+                        "ias_kt": 0, "tas_kt": 0, "mach": 0.0, "hdg_true": 0.0, "hdg_mag": 0.0, "track": 0.0,
+                        "wind_dir": 0, "wind_kt": 0, "oat_c": None, "qnh_hpa": None, "fuel_kg": None, "weight_kg": None,
+                        "ap_master": False, "ap_alt_ft": 0, "gps_next_id": "", "gps_wp_dist_nm": None,
+                    },
+                    "route": {
+                        "origin": None, "destination": None, "alternate": None,
+                        "origin_rwy": "", "dest_rwy": "",
+                        "dist_total_nm": None, "dist_flown_nm": None, "dist_rem_nm": None,
+                        "progress_pct": 0.0, "elapsed_str": "00:00:00", "rem_str": "--:--:--",
+                        "times": {
+                            "sched_out": "--:--", "actual_out": "--:--",
+                            "sched_in": "--:--", "est_in": "--:--",
+                            "orig_tz": "UTC", "dest_tz": "UTC", "actual_estimated": False,
+                        },
+                        "waypoints": [], "wp_sig": "standby",
+                        "meta": {}, "override_active": False, "simbrief_ready": False,
+                    },
+                    "trail": [],
+                    "chart": [],
+                    "ai_aircraft": [],
+                    "config": cfg,
+                }
+                self._cached_state = standby_dict
+                self._cached_state_ts = now
+                return standby_dict
+
             tel = snap.get("telemetry") or {}
             gps = snap.get("gps") or {}
             is_connected = bool(snap.get("connected"))
@@ -894,12 +1007,26 @@ class FlightStateTracker:
         }
 
     def close_flight(self, history: FlightHistoryStore, archive: bool = True) -> Optional[Dict[str, Any]]:
-        """Finalize and optionally archive the active flight, resetting cleanly for the next flight."""
+        """Finalize and optionally archive the active flight, entering clean MSFS standby until next flight."""
+        snap_sim = self.sim.snapshot()
+        ofp_now = self.simbrief.get_cached_ofp()
         with self._lock:
-            snap = self.build_replay_snapshot()
+            snap_rec = self.build_replay_snapshot()
             saved_meta = None
-            if archive and len(snap.get("trail") or []) >= 2:
-                saved_meta = history.save_flight(snap)
+            if archive and len(snap_rec.get("trail") or []) >= 2:
+                saved_meta = history.save_flight(snap_rec)
             self.clear_trail()
             self.clear_override()
+
+            tel_now = snap_sim.get("telemetry") or {}
+            self._closed_standby = True
+            self._closed_saw_disconnect = not bool(snap_sim.get("connected"))
+            if tel_now and tel_now.get("lat") is not None:
+                self._closed_pos = (float(tel_now["lat"]), float(tel_now["lon"]))
+                self._closed_gs = float(tel_now.get("gs_kt") or 0.0)
+            else:
+                self._closed_pos = None
+                self._closed_gs = 0.0
+            self._closed_ofp_sig = self._ofp_sig(ofp_now)
+            self._cached_state_ts = 0.0
             return saved_meta
