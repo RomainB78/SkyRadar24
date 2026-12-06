@@ -521,11 +521,11 @@
     const dTag = rt.destination ? (rt.destination.iata || rt.destination.icao) : "---";
     document.getElementById("chipRoute").textContent = `${oTag} ✈ ${dTag}`;
 
-    // Aircraft photo fetch (once per aircraft type)
-    const pKey = `${ac.icao_type}|${ac.type_name}`;
-    if (ac.type_name && pKey !== cachedAcftPhotoKey) {
+    // Aircraft photo fetch (once per reg + airline + aircraft type)
+    const pKey = `${ac.reg || ""}|${ac.airline || ""}|${ac.icao_type || ""}|${ac.type_name || ""}`;
+    if ((ac.reg || ac.type_name) && pKey !== cachedAcftPhotoKey) {
       cachedAcftPhotoKey = pKey;
-      fetch(`/api/aircraft-photo?icao=${encodeURIComponent(ac.icao_type || "")}&name=${encodeURIComponent(ac.type_name || "")}`)
+      fetch(`/api/aircraft-photo?icao=${encodeURIComponent(ac.icao_type || "")}&name=${encodeURIComponent(ac.type_name || "")}&reg=${encodeURIComponent(ac.reg || "")}&airline=${encodeURIComponent(ac.airline || "")}`)
         .then((r) => r.json())
         .then((d) => {
           const img = document.getElementById("fpHeroImg");

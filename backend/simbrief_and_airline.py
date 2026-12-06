@@ -339,38 +339,126 @@ class SimBriefService:
             self._callsign_cache[cs] = res_data
         return res_data
 
-    def get_aircraft_photo(self, aircraft_name: str, aircraft_icao: str = "") -> Optional[str]:
-        key = (aircraft_icao or aircraft_name or "").strip().upper()
-        if not key:
+    def _search_wikimedia_aircraft(self, query: str, require_token: str = "") -> Optional[str]:
+        """Search Wikimedia Commons for a clean landscape aircraft photo matching optional token."""
+        try:
+            u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": query,
+                "gsrnamespace": 6,
+                "gsrlimit": 8,
+                "prop": "imageinfo",
+                "iiprop": "url|mime|size",
+                "iiurlwidth": 800,
+                "format": "json",
+            })
+            req = urllib.request.Request(u, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=4.0) as r:
+                data = json.loads(r.read().decode("utf-8", "ignore"))
+        except Exception:
+            return None
+
+        best_score = -1
+        best_url: Optional[str] = None
+        tok_up = (require_token or "").strip().upper().replace("Ï", "I").replace("É", "E").replace("È", "E")
+        for page in (data.get("query") or {}).get("pages", {}).values():
+            title = (page.get("title") or "").upper().replace("Ï", "I").replace("É", "E").replace("È", "E")
+            if tok_up and tok_up not in title:
+                continue
+            info = (page.get("imageinfo") or [{}])[0]
+            mime = (info.get("mime") or "").lower()
+            if not mime.startswith("image/") or "svg" in mime:
+                continue
+            w = int(info.get("width") or 0)
+            h = int(info.get("height") or 0)
+            if w < 500 or h <= 0 or w <= h:
+                continue
+            ratio = w / float(h)
+            if ratio < 1.15 or ratio > 2.4:
+                continue
+            score = 10
+            if w >= 900:
+                score += 3
+            if any(bad in title for bad in ("COCKPIT", "CABIN", "SEAT", "INTERIOR", "WINGLET", "NOSE CONE", "ENGINE")):
+                score -= 6
+            cand_url = info.get("thumburl") or info.get("url")
+            if cand_url and score > best_score:
+                best_score = score
+                best_url = cand_url
+        return best_url
+
+    def get_aircraft_photo(
+        self,
+        aircraft_name: str,
+        aircraft_icao: str = "",
+        reg: str = "",
+        airline: str = "",
+    ) -> Optional[str]:
+        reg_u = (reg or "").strip().upper()
+        airline_c = (airline or "").strip()
+        icao_u = (aircraft_icao or "").strip().upper()
+        name_c = (aircraft_name or "").strip()
+        key = f"{reg_u}|{airline_c.upper()}|{icao_u}|{name_c.upper()}"
+        if key == "|||":
             return None
         with self._lock:
             if key in self._aircraft_photo_cache:
                 return self._aircraft_photo_cache[key]
 
-        wiki_titles = {
-            "A388": "Airbus_A380", "A380": "Airbus_A380",
-            "A359": "Airbus_A350", "A35K": "Airbus_A350",
-            "A333": "Airbus_A330", "A332": "Airbus_A330", "A339": "Airbus_A330neo",
-            "A320": "Airbus_A320_family", "A20N": "Airbus_A320neo_family",
-            "A321": "Airbus_A321", "A21N": "Airbus_A321",
-            "BCS3": "Airbus_A220", "BCS1": "Airbus_A220",
-            "B77W": "Boeing_777", "B789": "Boeing_787_Dreamliner", "B738": "Boeing_737_Next_Generation",
-            "B38M": "Boeing_737_MAX", "B748": "Boeing_747-8",
-        }
-        slug = wiki_titles.get(key) or urllib.parse.quote((aircraft_name or key).replace(" ", "_"))
-        url = None
-        try:
-            req = urllib.request.Request(
-                f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}",
-                headers={"User-Agent": USER_AGENT},
-            )
-            with urllib.request.urlopen(req, timeout=3.0) as r:
-                d = json.loads(r.read().decode("utf-8", "ignore"))
-                thumb = (d.get("thumbnail") or {}).get("source")
-                if thumb and not thumb.lower().endswith(".svg"):
-                    url = thumb
-        except Exception:
-            url = None
+        url: Optional[str] = None
+        # 1. Exact registration lookup via Wikimedia Commons (high-res real airframe livery photo)
+        if reg_u and reg_u not in ("---", "NONE", "N/A"):
+            url = self._search_wikimedia_aircraft(f'"{reg_u}"', require_token=reg_u)
+
+        # 2. Airline + base aircraft type lookup (avoids generic mismatched livery like Delta on Air Caraibes)
+        base_type = (name_c.split("-")[0] or icao_u).strip()
+        if not url and airline_c and airline_c not in ("Private / Sim", "SimFlight") and base_type:
+            clean_airl = airline_c.replace("ï", "i").replace("Ï", "I").replace("é", "e").replace("É", "E")
+            airl_tokens = [w for w in clean_airl.upper().split() if w not in ("AIR", "LINES", "AIRWAYS", "AIRLINES") and len(w) >= 3]
+            req_tok = airl_tokens[0][:6] if airl_tokens else clean_airl.upper()
+            url = self._search_wikimedia_aircraft(f"{clean_airl} {base_type}", require_token=req_tok)
+
+        # 3. Free airport-data.com registration thumbnail fallback
+        if not url and reg_u and reg_u not in ("---", "NONE", "N/A"):
+            try:
+                req = urllib.request.Request(
+                    f"https://airport-data.com/api/ac_thumb.json?r={urllib.parse.quote(reg_u)}&n=1",
+                    headers={"User-Agent": USER_AGENT},
+                )
+                with urllib.request.urlopen(req, timeout=3.0) as r:
+                    ad = json.loads(r.read().decode("utf-8", "ignore"))
+                if ad.get("data"):
+                    url = ad["data"][0].get("image") or None
+            except Exception:
+                url = None
+
+        # 4. Generic Wikipedia model summary fallback
+        if not url:
+            wiki_titles = {
+                "A388": "Airbus_A380", "A380": "Airbus_A380",
+                "A359": "Airbus_A350", "A35K": "Airbus_A350",
+                "A333": "Airbus_A330", "A332": "Airbus_A330", "A339": "Airbus_A330neo",
+                "A320": "Airbus_A320_family", "A20N": "Airbus_A320neo_family",
+                "A321": "Airbus_A321", "A21N": "Airbus_A321",
+                "BCS3": "Airbus_A220", "BCS1": "Airbus_A220",
+                "B77W": "Boeing_777", "B789": "Boeing_787_Dreamliner", "B738": "Boeing_737_Next_Generation",
+                "B38M": "Boeing_737_MAX", "B748": "Boeing_747-8",
+            }
+            slug = wiki_titles.get(icao_u) or urllib.parse.quote((name_c or icao_u).replace(" ", "_"))
+            if slug:
+                try:
+                    req = urllib.request.Request(
+                        f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}",
+                        headers={"User-Agent": USER_AGENT},
+                    )
+                    with urllib.request.urlopen(req, timeout=3.0) as r:
+                        d = json.loads(r.read().decode("utf-8", "ignore"))
+                    thumb = (d.get("thumbnail") or {}).get("source")
+                    if thumb and not thumb.lower().endswith(".svg"):
+                        url = thumb
+                except Exception:
+                    url = None
 
         with self._lock:
             self._aircraft_photo_cache[key] = url

@@ -736,9 +736,10 @@ class FlightStateTracker:
                 flight_num = callsign
                 airline_name = resolve_airline_name(sim_airline, callsign)
 
-            reg = sim_id or _extract_reg_from_title(sim_title)
-            if not reg and ofp_matches and ofp:
-                reg = (ofp.get("aircraft") or {}).get("reg") or ""
+            ofp_reg = ((ofp.get("aircraft") or {}).get("reg") or "").strip().upper() if (ofp_matches and ofp) else ""
+            title_reg = _extract_reg_from_title(sim_title)
+            # SimBrief airframe or livery title registration overrides baked MSFS default tail numbers (e.g. D-AIML)
+            reg = ofp_reg or title_reg or sim_id
             ofp_ac_icao = ((ofp.get("aircraft") or {}).get("icao") if ofp_matches and ofp else "") or ""
             acft_icao = _normalize_icao_type(sim_model, sim_title, ofp_ac_icao)
             acft_name = resolve_aircraft_display(acft_icao, sim_title)

@@ -395,7 +395,9 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/aircraft-photo":
             tname = (qs.get("name", [""])[0]).strip()
             icao = (qs.get("icao", [""])[0]).strip()
-            url = self.ctx.simbrief.get_aircraft_photo(tname, icao)
+            reg = (qs.get("reg", [""])[0]).strip()
+            airline = (qs.get("airline", [""])[0]).strip()
+            url = self.ctx.simbrief.get_aircraft_photo(tname, icao, reg, airline)
             self._send_json({"url": url})
             return
 
