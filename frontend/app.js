@@ -114,6 +114,8 @@
     lastRafMs: 0,
     lastDrawMs: 0,
     rafId: null,
+    cumNm: [],
+    scrubbing: false,
   };
 
   let isUserZooming = false;
@@ -223,10 +225,31 @@
       const pts = this._points;
       if (!pts || pts.length < 2) return;
 
-      const proj = pts.map((p) => {
+      const colorKey = (p) => (p.gnd || p.alt <= 45 ? -1 : Math.round(p.alt / 350) * 350);
+
+      // Screen-space decimation (1.5 px threshold) keeps zoom/pan silky smooth on 10k-pt flights
+      const proj = [];
+      let prevX = 0, prevY = 0, prevCk = null;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
         const cp = this._map.latLngToContainerPoint([p.lat, p.lon]);
-        return { x: cp.x, y: cp.y, lon: p.lon, alt: p.alt, gnd: p.gnd };
-      });
+        const ck = colorKey(p);
+        const jump = i > 0 && Math.abs(p.lon - pts[i - 1].lon) > 180;
+        if (i === 0 || i === pts.length - 1 || jump || ck !== prevCk) {
+          proj.push({ x: cp.x, y: cp.y, lon: p.lon, alt: p.alt, gnd: p.gnd, jump });
+          prevX = cp.x;
+          prevY = cp.y;
+          prevCk = ck;
+        } else {
+          const dx = cp.x - prevX, dy = cp.y - prevY;
+          if (dx * dx + dy * dy >= 2.25) {
+            proj.push({ x: cp.x, y: cp.y, lon: p.lon, alt: p.alt, gnd: p.gnd, jump: false });
+            prevX = cp.x;
+            prevY = cp.y;
+          }
+        }
+      }
+      if (proj.length < 2) return;
 
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -239,7 +262,7 @@
       ctx.beginPath();
       ctx.moveTo(proj[0].x, proj[0].y);
       for (let i = 1; i < proj.length; i++) {
-        if (Math.abs(pts[i].lon - pts[i - 1].lon) > 180) {
+        if (proj[i].jump) {
           ctx.moveTo(proj[i].x, proj[i].y);
         } else {
           ctx.lineTo(proj[i].x, proj[i].y);
@@ -252,14 +275,13 @@
       ctx.globalAlpha = 1.0;
       ctx.lineWidth = 3.5;
 
-      const colorKey = (p) => (p.gnd || p.alt <= 45 ? -1 : Math.round(p.alt / 350) * 350);
       let curKey = colorKey(proj[1]);
       let curCol = altToColor(curKey, curKey < 0);
       ctx.beginPath();
       ctx.moveTo(proj[0].x, proj[0].y);
 
       for (let i = 1; i < proj.length; i++) {
-        const jump = Math.abs(pts[i].lon - pts[i - 1].lon) > 180;
+        const jump = proj[i].jump;
         const k = colorKey(proj[i]);
         if (k !== curKey || jump) {
           ctx.strokeStyle = curCol;
@@ -316,6 +338,7 @@
   });
 
   let planeMarker = null;
+  let planeMarkerKey = "";
   let lastOrigKey = "";
   let lastDestKey = "";
   let lastWptKey = "";
@@ -345,7 +368,7 @@
       iconSize: [size, size],
       iconAnchor: [size / 2, size / 2],
       html: `<div class="plane-marker-inner" style="width:${size}px;height:${size}px;">
-        <svg viewBox="0 0 32 32" width="${size}" height="${size}" style="transform:rotate(${hdgDeg}deg);filter:drop-shadow(0 2px 4px rgba(0,0,0,0.45));">
+        <svg class="plane-svg-rot" viewBox="0 0 32 32" width="${size}" height="${size}" style="transform:rotate(${hdgDeg}deg);filter:drop-shadow(0 2px 4px rgba(0,0,0,0.45));">
           <path d="M16 2 L18.3 11.2 L28.5 17.5 L28.5 20.5 L18.3 17 L18.1 24.5 L22.2 27.5 L22.2 29.6 L16 27.8 L9.8 29.6 L9.8 27.5 L13.9 24.5 L13.7 17 L3.5 20.5 L3.5 17.5 L13.7 11.2 Z"
                 fill="${fill}" stroke="${stroke}" stroke-width="1.3" stroke-linejoin="round"/>
         </svg>
@@ -455,6 +478,7 @@
     document.getElementById("btnCloseFlight").style.opacity = canClose ? "1" : "0.7";
     const btnCloseTop = document.getElementById("btnCloseFlightTop");
     if (btnCloseTop) btnCloseTop.classList.toggle("hidden", Boolean(st.is_replay) || isStandby);
+    document.getElementById("btnSimBriefSync").classList.toggle("hidden", Boolean(st.is_replay));
     document.getElementById("flightCompleteBanner").classList.toggle("hidden", st.is_replay || !sim.landed);
 
     if (isStandby) {
@@ -601,9 +625,12 @@
       ? `${ac.gps_next_id}${ac.gps_wp_dist_nm != null ? " (" + ac.gps_wp_dist_nm + " NM)" : ""}`
       : "---";
 
-    // 5. Render Chart
+    // 5. Render Chart (with playback cursor line in Replay mode)
     lastChartPointsRef = st.chart || [];
-    drawTelemetryChart(lastChartPointsRef, metric);
+    const cursorFrac = st.is_replay && replay.endTs > replay.startTs
+      ? Math.max(0, Math.min(1, (replay.simTimeSec - replay.startTs) / (replay.endTs - replay.startTs)))
+      : null;
+    drawTelemetryChart(lastChartPointsRef, metric, cursorFrac);
 
     // 6. Render Map Layers
     updateMapObjects(st, cfg);
@@ -708,13 +735,21 @@
       const pos = [ac.lat, ac.lon];
       const hdg = ac.track || ac.hdg_true || 0;
       const isHeavy = ac.heavy || ["A388", "B748", "B744", "A35K", "B77W"].includes(ac.icao_type);
-      const icon = makePlaneIcon(hdg, ac.callsign, true, isHeavy);
+      const pmKey = `${isHeavy}|${ac.callsign || ""}`;
       if (!planeMarker) {
-        planeMarker = L.marker(pos, { icon, zIndexOffset: 500 }).addTo(map);
+        planeMarker = L.marker(pos, { icon: makePlaneIcon(hdg, ac.callsign, true, isHeavy), zIndexOffset: 500 }).addTo(map);
         planeMarker.on("click", () => toggleFlightPanel(true));
+        planeMarkerKey = pmKey;
       } else {
         planeMarker.setLatLng(pos);
-        planeMarker.setIcon(icon);
+        if (pmKey !== planeMarkerKey) {
+          planeMarker.setIcon(makePlaneIcon(hdg, ac.callsign, true, isHeavy));
+          planeMarkerKey = pmKey;
+        } else {
+          const el = planeMarker.getElement();
+          const svg = el ? el.querySelector(".plane-svg-rot") : null;
+          if (svg) svg.style.transform = `rotate(${hdg.toFixed(1)}deg)`;
+        }
       }
 
       if (!hasInitialCenter) {
@@ -726,6 +761,7 @@
     } else if (!st.is_replay && planeMarker) {
       map.removeLayer(planeMarker);
       planeMarker = null;
+      planeMarkerKey = "";
     }
 
     // Nearby MSFS / FSLTL AI Traffic
@@ -745,9 +781,14 @@
   }
 
   // ==================== SPEED & ALTITUDE CANVAS CHART ====================
-  function drawTelemetryChart(points, metric) {
+  let lastChartDrawSig = "";
+  function drawTelemetryChart(points, metric, cursorFrac = null) {
     const cvs = document.getElementById("telemetryChart");
     if (!cvs) return;
+    const len = points ? points.length : 0;
+    const cSig = `${len}|${metric ? 1 : 0}|${cursorFrac != null ? cursorFrac.toFixed(3) : ""}|${len ? points[len - 1].alt : ""}`;
+    if (cSig === lastChartDrawSig) return;
+    lastChartDrawSig = cSig;
     const ctx = cvs.getContext("2d");
     const w = cvs.width, h = cvs.height;
     ctx.clearRect(0, 0, w, h);
@@ -831,6 +872,18 @@
     ctx.strokeStyle = "#f59e0b";
     ctx.lineWidth = 1.7;
     ctx.stroke();
+
+    if (cursorFrac != null) {
+      const cx = padL + Math.max(0, Math.min(1, cursorFrac)) * pw;
+      ctx.save();
+      ctx.strokeStyle = "#9333ea";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, padT);
+      ctx.lineTo(cx, padT + ph);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   document.getElementById("telemetryChart").addEventListener("mousemove", (e) => {
@@ -1018,6 +1071,11 @@
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(Math.max(0, a))));
   }
 
+  function lerpAngleDeg(a, b, t) {
+    const da = ((((b - a) % 360) + 540) % 360) - 180;
+    return (a + da * t + 360) % 360;
+  }
+
   function startReplay(record) {
     const trail = record?.trail || [];
     if (trail.length < 2) {
@@ -1026,12 +1084,22 @@
     }
     replay.active = true;
     replay.playing = true;
+    replay.scrubbing = false;
     replay.record = record;
     replay.startTs = trail[0].ts;
     replay.endTs = trail[trail.length - 1].ts;
     if (replay.endTs <= replay.startTs) replay.endTs = replay.startTs + trail.length;
     replay.simTimeSec = replay.startTs;
     replay.lastRafMs = performance.now();
+
+    // Precompute exact cumulative flown distance along full recorded track
+    const cum = [0];
+    let acc = 0;
+    for (let i = 1; i < trail.length; i++) {
+      acc += haversineNmJs(trail[i - 1].lat, trail[i - 1].lon, trail[i].lat, trail[i].lon);
+      cum.push(acc);
+    }
+    replay.cumNm = cum;
 
     document.getElementById("historyModal").classList.add("hidden");
     document.getElementById("replayBar").classList.remove("hidden");
@@ -1048,21 +1116,25 @@
     lastWptKey = "";
     lastGcKey = "";
     lastRenderedTrailCount = "";
+    planeMarkerKey = "";
     hasInitialCenter = false;
-    setAutoFollow(true);
+    setAutoFollow(false);
 
-    // Fit full route quickly if orig/dest exist, else jump to start point
-    if (record.origin && record.destination) {
+    // Fit entire recorded flight track (+ origin/dest if present) cleanly in view
+    const latLngs = trail.map((p) => [p.lat, p.lon]);
+    if (record.origin) latLngs.push([record.origin.lat, record.origin.lon]);
+    if (record.destination) latLngs.push([record.destination.lat, record.destination.lon]);
+    if (latLngs.length >= 2) {
       const isMob = window.innerWidth <= 768;
-      map.fitBounds([[record.origin.lat, record.origin.lon], [record.destination.lat, record.destination.lon]], {
+      map.fitBounds(L.latLngBounds(latLngs), {
         paddingTopLeft: isMob ? [25, 65] : [385, 65],
         paddingBottomRight: isMob ? [25, 165] : [90, 95],
         maxZoom: 11,
       });
       hasInitialCenter = true;
-      setAutoFollow(false);
     }
 
+    renderReplayFrame();
     if (replay.rafId) cancelAnimationFrame(replay.rafId);
     replayLoop(performance.now());
   }
@@ -1070,6 +1142,7 @@
   function stopReplay() {
     replay.active = false;
     replay.playing = false;
+    replay.scrubbing = false;
     if (replay.rafId) {
       cancelAnimationFrame(replay.rafId);
       replay.rafId = null;
@@ -1081,6 +1154,8 @@
     lastWptKey = "";
     lastGcKey = "";
     lastRenderedTrailCount = "";
+    planeMarkerKey = "";
+    lastChartDrawSig = "";
     window.skyForceSync();
   }
 
@@ -1089,17 +1164,17 @@
     const dt = Math.min(0.1, Math.max(0, (nowMs - replay.lastRafMs) / 1000));
     replay.lastRafMs = nowMs;
 
-    if (replay.playing) {
+    if (replay.playing && !replay.scrubbing) {
       replay.simTimeSec += dt * replay.speed;
       if (replay.simTimeSec >= replay.endTs) {
         replay.simTimeSec = replay.endTs;
         replay.playing = false;
         document.getElementById("btnReplayPlayPause").textContent = "▶";
       }
-    }
-    if (nowMs - (replay.lastDrawMs || 0) >= 65) {
-      replay.lastDrawMs = nowMs;
-      renderReplayFrame();
+      if (nowMs - (replay.lastDrawMs || 0) >= 32) {
+        replay.lastDrawMs = nowMs;
+        renderReplayFrame();
+      }
     }
     replay.rafId = requestAnimationFrame(replayLoop);
   }
@@ -1110,15 +1185,14 @@
     const trail = rec.trail;
     const tTarget = replay.simTimeSec;
 
-    // Find bracketing points for smooth interpolation
-    let idx = 0;
-    for (let i = 0; i < trail.length - 1; i++) {
-      if (trail[i + 1].ts >= tTarget) {
-        idx = i;
-        break;
-      }
-      idx = i;
+    // O(log N) binary search across recorded timestamps
+    let lo = 0, hi = Math.max(0, trail.length - 2);
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (trail[mid].ts <= tTarget) lo = mid;
+      else hi = mid - 1;
     }
+    const idx = lo;
     const p0 = trail[idx];
     const p1 = trail[Math.min(trail.length - 1, idx + 1)];
     const span = Math.max(0.001, p1.ts - p0.ts);
@@ -1130,33 +1204,35 @@
       alt: Math.round(p0.alt + (p1.alt - p0.alt) * f),
       gs: Math.round(p0.gs + (p1.gs - p0.gs) * f),
       vs: Math.round(p0.vs + (p1.vs - p0.vs) * f),
-      hdg: p0.hdg,
+      hdg: lerpAngleDeg(p0.hdg || 0, p1.hdg || p0.hdg || 0, f),
       gnd: f < 0.5 ? p0.gnd : p1.gnd,
       ts: Math.round(tTarget),
     };
 
-    const subTrail = trail.slice(0, idx + 1);
-    subTrail.push(curPt);
-
     const orig = rec.origin;
     const dest = rec.destination;
-    const totalNm = orig && dest ? haversineNmJs(orig.lat, orig.lon, dest.lat, dest.lon) : (rec.dist_nm || 0);
-    const remNm = dest ? haversineNmJs(curPt.lat, curPt.lon, dest.lat, dest.lon) : 0;
-    const flownNm = orig ? haversineNmJs(orig.lat, orig.lon, curPt.lat, curPt.lon) : 0;
-    const prog = totalNm > 1 ? Math.max(0, Math.min(100, ((totalNm - remNm) / totalNm) * 100)) : ((idx / Math.max(1, trail.length - 1)) * 100);
+    const totalTrackNm = replay.cumNm.length ? replay.cumNm[replay.cumNm.length - 1] : (rec.dist_nm || 0);
+    const segStepNm = (replay.cumNm[Math.min(idx + 1, replay.cumNm.length - 1)] || 0) - (replay.cumNm[idx] || 0);
+    const flownNm = (replay.cumNm[idx] || 0) + segStepNm * f;
+    const remNm = dest ? haversineNmJs(curPt.lat, curPt.lon, dest.lat, dest.lon) : Math.max(0, totalTrackNm - flownNm);
+    const totalNm = orig && dest ? haversineNmJs(orig.lat, orig.lon, dest.lat, dest.lon) : totalTrackNm;
+    const prog = (flownNm + remNm) > 1 ? Math.max(0, Math.min(100, (flownNm / (flownNm + remNm)) * 100)) : ((idx / Math.max(1, trail.length - 1)) * 100);
 
     const elapsedS = Math.max(0, tTarget - replay.startTs);
     const remS = Math.max(0, replay.endTs - tTarget);
     const pctSlider = ((tTarget - replay.startTs) / Math.max(1, replay.endTs - replay.startTs)) * 1000;
-    document.getElementById("replaySlider").value = String(Math.round(pctSlider));
+    if (!replay.scrubbing) {
+      document.getElementById("replaySlider").value = String(Math.round(pctSlider));
+    }
     document.getElementById("replayTimeUtc").textContent = formatUtcTime(Math.round(tTarget));
     document.getElementById("replayElapsed").textContent = `+${formatHmsLocal(elapsedS)}`;
 
+    const baseCfg = appState?.config || { units: "aviation", show_waypoints: true, show_ai_traffic: false };
     const syntheticState = {
       is_replay: true,
       utc_str: `${formatUtcTime(Math.round(tTarget))} (REPLAY)`,
       sim: { connected: false, paused: !replay.playing, flight_ready_to_close: false, landed: false },
-      config: appState?.config || { units: "aviation", show_waypoints: true, show_great_circle: true, show_ai_traffic: false },
+      config: { ...baseCfg, show_great_circle: false },
       aircraft: {
         has_position: true,
         lat: curPt.lat,
@@ -1207,7 +1283,7 @@
         meta: { source: "Archive Replay", route_str: rec.route_str || "" },
         simbrief_ready: Boolean(rec.route_str),
       },
-      trail: subTrail,
+      trail: trail,
       chart: rec.chart || [],
       ai_aircraft: [],
     };
@@ -1476,7 +1552,11 @@
       document.querySelectorAll("#replaySpeeds .spd-btn").forEach((b) => b.classList.toggle("active", b === btn));
     });
   });
-  document.getElementById("replaySlider").addEventListener("input", (e) => {
+  const replaySliderEl = document.getElementById("replaySlider");
+  replaySliderEl.addEventListener("pointerdown", () => { replay.scrubbing = true; });
+  replaySliderEl.addEventListener("pointerup", () => { replay.scrubbing = false; });
+  replaySliderEl.addEventListener("change", () => { replay.scrubbing = false; });
+  replaySliderEl.addEventListener("input", (e) => {
     if (!replay.active) return;
     const frac = Number(e.target.value) / 1000;
     replay.simTimeSec = replay.startTs + frac * (replay.endTs - replay.startTs);
