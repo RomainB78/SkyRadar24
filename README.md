@@ -37,7 +37,7 @@
 2. Vérifiez une seule fois que votre **SimBrief Pilot ID** (ou nom d'utilisateur) est renseigné dans **⚙ Régl.** en bas à droite de SkyRadar24.
 
 ### 2. Lancement automatique avec MSFS 2024
-- **Lancement auto déjà configuré** : SkyRadar24 est inscrit dans le fichier `exe.xml` de MSFS 2024 (`%APPDATA%\Microsoft Flight Simulator 2024\exe.xml`). Dès que vous lancez MSFS 2024, `SkyRadar24.exe` démarre automatiquement en tâche de fond (fenêtre réduite dans la barre des tâches) et se connecte via SimConnect.
+- **Un seul lancement pour tout (`.exe` + carte web HTML)** : SkyRadar24 est inscrit dans le fichier `exe.xml` de MSFS 2024 (`%APPDATA%\Microsoft Flight Simulator 2024\exe.xml`). Dès que vous lancez MSFS 2024, `SkyRadar24.exe` démarre automatiquement en tâche de fond (fenêtre réduite dans la barre des tâches) : il lance **à la fois** l'application PC et le serveur web HTML (`http://127.0.0.1:17424/` et `http://192.168.1.15:17424/` pour votre téléphone). Il n'y a rien d'autre à lancer !
 - **Lancement manuel** : vous pouvez aussi double-cliquer à tout moment sur `SkyRadar24.exe` (même si le vol est déjà en cours).
 
 ### 3. Pendant le vol — Passer en arrière-plan sans perte de tracé
@@ -47,7 +47,7 @@
 - Cliquez sur **🎯 Avion** pour recadrer/verrouiller le suivi, sur **🗺 Route** pour voir Départ → Avion → Arrivée, ou sur un aéroport pour consulter **METAR / TAF** en direct.
 
 ### 4. Fin de vol — Clôturer et archiver le vol
-1. Une fois posé / arrivé au parking, une bannière verte **`✓ Clôturer & Archiver`** apparaît dans l'en-tête de la fiche vol (vous pouvez aussi cliquer à tout moment sur l'icône **`✓`** en haut à droite de la fiche).
+1. À tout moment (posé, au parking ou pour couper la session), cliquez sur le bouton vert **`✓ Clôturer le vol`** en haut à droite (ou **`✓ Clôturer & Archiver ce vol`** en bas de la fiche vol, ou l'icône **`✓`**). Une bannière verte **`✓ Clôturer & Archiver`** apparaît également automatiquement après l'atterrissage.
 2. Le vol complet (tracé, altitudes, vitesses, horaires, statistiques) est compressé et archivé dans `%LOCALAPPDATA%\SkyRadar24\history\`, puis la trace active est réinitialisée proprement.
 
 ### 5. Rejouer un vol (Mode Replay Flightradar24)

@@ -115,6 +115,8 @@
     rafId: null,
   };
 
+  let isUserZooming = false;
+
   // ==================== MAP & CANVAS LAYERS ====================
   const map = L.map("map", {
     center: [48.6, 4.2],
@@ -122,10 +124,14 @@
     zoomControl: false,
     attributionControl: false,
     preferCanvas: true,
+    zoomAnimation: true,
     fadeAnimation: false,
-    markerZoomAnimation: false,
+    markerZoomAnimation: true,
     worldCopyJump: true,
   });
+
+  map.on("zoomstart", () => { isUserZooming = true; });
+  map.on("zoomend", () => { isUserZooming = false; });
 
   const canvasRenderer = L.canvas({ padding: 0.35 });
   let tileLayer = null;
@@ -146,50 +152,72 @@
   }
   applyTileLayer("fr24");
 
-  // Single-canvas altitude-colored trail layer (zero per-vertex dots, zero zoom lag)
+  // Single-canvas altitude-colored trail layer (padded + synced transform-origin: 0 0, zero zoom glitches)
   const AltitudeTrailLayer = L.Layer.extend({
     onAdd(m) {
       this._map = m;
       this._points = [];
-      this._canvas = L.DomUtil.create("canvas", "leaflet-layer");
+      this._padRatio = 0.25;
+      this._drawnNwLatLng = null;
+      this._drawnZoom = null;
+      this._canvas = L.DomUtil.create("canvas", "leaflet-layer leaflet-zoom-animated");
       this._canvas.style.pointerEvents = "none";
+      this._canvas.style.transformOrigin = "0 0";
       this._ctx = this._canvas.getContext("2d");
       m.getPanes().overlayPane.appendChild(this._canvas);
-      m.on("moveend viewreset resize", this._redraw, this);
+      m.on("moveend viewreset zoomend resize", this._redraw, this);
       m.on("zoomanim", this._onZoomAnim, this);
+      m.on("zoom", this._onZoomFallback, this);
       this._redraw();
     },
     onRemove(m) {
       L.DomUtil.remove(this._canvas);
-      m.off("moveend viewreset resize", this._redraw, this);
+      m.off("moveend viewreset zoomend resize", this._redraw, this);
       m.off("zoomanim", this._onZoomAnim, this);
+      m.off("zoom", this._onZoomFallback, this);
     },
     setPoints(pts) {
       this._points = pts || [];
       this._redraw();
     },
     _onZoomAnim(e) {
-      const topLeft = this._map._latLngToNewLayerPoint(this._map.getBounds().getNorthWest(), e.zoom, e.center);
-      const scale = this._map.getZoomScale(e.zoom);
+      if (!this._map || !this._drawnNwLatLng || this._drawnZoom == null) return;
+      const topLeft = this._map._latLngToNewLayerPoint(this._drawnNwLatLng, e.zoom, e.center);
+      const scale = this._map.getZoomScale(e.zoom, this._drawnZoom);
+      L.DomUtil.setTransform(this._canvas, topLeft, scale);
+    },
+    _onZoomFallback() {
+      if (!this._map || this._map._animatingZoom || !this._drawnNwLatLng || this._drawnZoom == null) return;
+      const topLeft = this._map.latLngToLayerPoint(this._drawnNwLatLng);
+      const scale = this._map.getZoomScale(this._map.getZoom(), this._drawnZoom);
       L.DomUtil.setTransform(this._canvas, topLeft, scale);
     },
     _redraw() {
       if (!this._map) return;
       const size = this._map.getSize();
+      if (!size || size.x <= 0 || size.y <= 0) return;
+
+      const padX = Math.round(size.x * this._padRatio);
+      const padY = Math.round(size.y * this._padRatio);
+      const totalW = size.x + padX * 2;
+      const totalH = size.y + padY * 2;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const topLeft = this._map.containerPointToLayerPoint([0, 0]);
-      L.DomUtil.setPosition(this._canvas, topLeft);
+
+      const topLeft = this._map.containerPointToLayerPoint([-padX, -padY]);
+      this._drawnNwLatLng = this._map.containerPointToLatLng([-padX, -padY]);
+      this._drawnZoom = this._map.getZoom();
+
       L.DomUtil.setTransform(this._canvas, topLeft, 1);
 
-      if (this._canvas.width !== Math.round(size.x * dpr) || this._canvas.height !== Math.round(size.y * dpr)) {
-        this._canvas.width = Math.round(size.x * dpr);
-        this._canvas.height = Math.round(size.y * dpr);
-        this._canvas.style.width = `${size.x}px`;
-        this._canvas.style.height = `${size.y}px`;
+      if (this._canvas.width !== Math.round(totalW * dpr) || this._canvas.height !== Math.round(totalH * dpr)) {
+        this._canvas.width = Math.round(totalW * dpr);
+        this._canvas.height = Math.round(totalH * dpr);
+        this._canvas.style.width = `${totalW}px`;
+        this._canvas.style.height = `${totalH}px`;
       }
       const ctx = this._ctx;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, size.x, size.y);
+      ctx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
+      ctx.clearRect(-padX, -padY, totalW, totalH);
 
       const pts = this._points;
       if (!pts || pts.length < 2) return;
@@ -422,7 +450,9 @@
     }
 
     const canClose = !st.is_replay && Boolean(sim.flight_ready_to_close);
-    document.getElementById("btnCloseFlight").style.opacity = canClose ? "1" : "0.45";
+    document.getElementById("btnCloseFlight").style.opacity = canClose ? "1" : "0.7";
+    const btnCloseTop = document.getElementById("btnCloseFlightTop");
+    if (btnCloseTop) btnCloseTop.classList.toggle("hidden", Boolean(st.is_replay));
     document.getElementById("flightCompleteBanner").classList.toggle("hidden", st.is_replay || !sim.landed);
 
     document.getElementById("sbDot").classList.toggle("ready", Boolean(rt.simbrief_ready));
@@ -676,8 +706,8 @@
       if (!hasInitialCenter) {
         hasInitialCenter = true;
         map.setView(pos, ac.on_ground ? 13 : 7, { animate: false });
-      } else if (autoFollow) {
-        map.panTo(pos, { animate: true, duration: 0.55 });
+      } else if (autoFollow && !isUserZooming && !map._animatingZoom) {
+        map.panTo(pos, { animate: true, duration: 0.45 });
       }
     }
 
@@ -1180,6 +1210,10 @@
         lastWptKey = "";
         lastGcKey = "";
         lastRenderedTrailCount = "";
+        clientTrail = [];
+        clientChart = [];
+        cachedWpSig = "";
+        cachedWaypoints = null;
         trailLayer.setPoints([]);
         if (planeMarker) {
           map.removeLayer(planeMarker);
@@ -1389,12 +1423,20 @@
   });
 
   // Flight Closure, History & Replay Controls
-  document.getElementById("btnCloseFlight").addEventListener("click", () => {
-    if (replay.active || !appState?.sim?.flight_ready_to_close) return;
-    if (confirm("Clôturer et archiver ce vol dans votre historique (la carte repartira à zéro pour le vol suivant) ?")) {
-      closeCurrentFlight(true);
+  function handleManualCloseFlight() {
+    if (replay.active || isRemoteClient) return;
+    const ptsCount = Array.isArray(clientTrail) ? clientTrail.length : 0;
+    if (ptsCount >= 2) {
+      if (confirm("Clôturer et archiver ce vol dans votre historique (la carte repartira à zéro pour le vol suivant) ?")) {
+        closeCurrentFlight(true);
+      }
+    } else if (confirm("Aucun tracé suffisant à archiver (< 2 points). Réinitialiser le vol / la route en cours ?")) {
+      closeCurrentFlight(false);
     }
-  });
+  }
+  document.getElementById("btnCloseFlight").addEventListener("click", handleManualCloseFlight);
+  document.getElementById("btnCloseFlightTop").addEventListener("click", handleManualCloseFlight);
+  document.getElementById("btnCloseFlightFooter").addEventListener("click", handleManualCloseFlight);
   document.getElementById("btnBannerCloseFlight").addEventListener("click", () => closeCurrentFlight(true));
   document.getElementById("btnArchiveCurrentModal").addEventListener("click", () => closeCurrentFlight(true));
   document.getElementById("btnHistory").addEventListener("click", openHistoryModal);

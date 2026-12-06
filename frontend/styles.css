@@ -142,6 +142,15 @@ html, body {
   border-color: #38bdf8;
   color: #fff;
 }
+.top-btn-finish {
+  background: rgba(22, 163, 74, 0.24);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #dcfce7;
+}
+.top-btn-finish:hover {
+  background: rgba(22, 163, 74, 0.4);
+  color: #fff;
+}
 
 .top-select {
   height: 28px;
@@ -1262,6 +1271,8 @@ html, body {
 /* Read-only mode when opened from phone/tablet on LAN */
 body.is-remote #btnEditRoute,
 body.is-remote #btnCloseFlight,
+body.is-remote #btnCloseFlightTop,
+body.is-remote .fp-footer-actions,
 body.is-remote #flightCompleteBanner,
 body.is-remote #btnSettings,
 body.is-remote #btnArchiveCurrentModal,
@@ -1272,6 +1283,25 @@ body.is-remote #btnSimBriefSync,
 body.is-remote .btn-hist-del {
   display: none !important;
 }
+
+.fp-footer-actions {
+  padding: 10px 12px 12px;
+  background: #f8fafc;
+  border-top: 1px solid var(--fr-border);
+}
+.btn-finish-flight {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid #16a34a;
+  background: #15803d;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.btn-finish-flight:hover { background: #166534; }
 
 /* ==================== MOBILE COMPANION RESPONSIVE UI ==================== */
 @media (max-width: 768px) {
@@ -1299,6 +1329,8 @@ body.is-remote .btn-hist-del {
     white-space: nowrap;
     flex-shrink: 0;
   }
+  #btnCloseFlightTop { padding: 0 7px; font-size: 11px; }
+  #btnCloseFlightTop span:last-child { display: none; }
   #btnHistory { padding: 0 7px; font-size: 11px; }
   #btnHistory span:last-child { display: none; }
   .search-wrap { flex: 1; min-width: 90px; width: auto; max-width: none; }
