@@ -462,7 +462,7 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
             sid = str(body.get("simbrief_id") or self.ctx.config.get("simbrief_id", "")).strip()
             if sid and sid != self.ctx.config.get("simbrief_id", ""):
                 self.ctx.config.update({"simbrief_id": sid})
-            ofp = self.ctx.simbrief.fetch_ofp(sid, force=True)
+            ofp = self.ctx.tracker.trigger_simbrief_refresh(force=True)
             self._send_json({"ok": bool(ofp), "error": self.ctx.simbrief._last_error, "ofp_callsign": (ofp or {}).get("callsign", "")})
             return
 

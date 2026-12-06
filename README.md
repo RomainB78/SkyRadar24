@@ -36,9 +36,9 @@
 1. Générez votre OFP comme d'habitude sur **SimBrief**.
 2. Vérifiez une seule fois que votre **SimBrief Pilot ID** (ou nom d'utilisateur) est renseigné dans **⚙ Régl.** en bas à droite de SkyRadar24.
 
-### 2. Lancement automatique avec MSFS 2024
-- **Un seul lancement pour tout (`.exe` + carte web HTML)** : SkyRadar24 est inscrit dans le fichier `exe.xml` de MSFS 2024 (`%APPDATA%\Microsoft Flight Simulator 2024\exe.xml`). Dès que vous lancez MSFS 2024, `SkyRadar24.exe` démarre automatiquement en tâche de fond (fenêtre réduite dans la barre des tâches) : il lance **à la fois** l'application PC et le serveur web HTML (`http://127.0.0.1:17424/` et `http://192.168.1.15:17424/` pour votre téléphone). Il n'y a rien d'autre à lancer !
-- **Lancement manuel** : vous pouvez aussi double-cliquer à tout moment sur `SkyRadar24.exe` (même si le vol est déjà en cours).
+### 2. Lancement et arrêt automatiques avec MSFS 2024
+- **Un seul lancement pour tout (`.exe` + carte web HTML)** : SkyRadar24 est inscrit dans le fichier `exe.xml` de MSFS 2024 (`%APPDATA%\Microsoft Flight Simulator 2024\exe.xml`). Dès que vous lancez MSFS 2024, `SkyRadar24.exe` démarre automatiquement en tâche de fond (fenêtre réduite dans la barre des tâches) : il lance **à la fois** l'application PC et le serveur web HTML (`http://127.0.0.1:17424/` et `http://192.168.1.15:17424/` pour votre téléphone). Quand vous **fermez MSFS 2024**, SkyRadar24 sauvegarde et se ferme aussi automatiquement au bout de quelques secondes !
+- **Lancement manuel (Replay / météo hors-simu)** : tant que MSFS est éteint, vous pouvez double-cliquer à tout moment sur `SkyRadar24.exe` : il reste alors en carte seule (`EN ATTENTE DE MSFS`, sans afficher d'ancien vol) et vous laisse consulter vos **Replays** ou les **METAR/TAF**.
 
 ### 3. Pendant le vol — Passer en arrière-plan sans perte de tracé
 - Cliquez sur **`✕`** (en haut à droite de la fenêtre) pour **réduire SkyRadar24 dans la zone de notification Windows** (icône radar à côté de l'horloge).

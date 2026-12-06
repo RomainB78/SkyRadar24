@@ -183,6 +183,7 @@ class FlightStateTracker:
         self._closed_gs: float = 0.0
         self._closed_ofp_sig: str = ""
         self._closed_saw_disconnect: bool = False
+        self._manual_preview_ofp: bool = False
         self._running = False
         self._bg_thread: Optional[threading.Thread] = None
 
@@ -208,7 +209,11 @@ class FlightStateTracker:
         """Return True while tracker should remain in clean closed/standby waiting for next flight."""
         if not self._closed_standby:
             return False
-        if ofp and self._ofp_sig(ofp) != self._closed_ofp_sig:
+        closed_persisted = str(self.config.get("closed_ofp_sig") or "")
+        active_closed_sig = self._closed_ofp_sig or closed_persisted
+        if ofp and self._ofp_sig(ofp) != active_closed_sig:
+            if closed_persisted:
+                self.config.update({"closed_ofp_sig": ""})
             self._resume_from_standby()
             return False
         is_conn = bool(snap.get("connected"))
@@ -343,12 +348,14 @@ class FlightStateTracker:
                 "callsign": (callsign or "").strip().upper(),
             }
             if origin or dest or callsign:
+                self._manual_preview_ofp = True
                 self._resume_from_standby()
             self._cached_state_ts = 0.0
 
     def clear_override(self) -> None:
         with self._lock:
             self._override = {"origin": "", "dest": "", "callsign": ""}
+            self._manual_preview_ofp = False
             self._cached_state_ts = 0.0
 
     def clear_trail(self) -> None:
@@ -382,6 +389,8 @@ class FlightStateTracker:
         res = self.simbrief.fetch_ofp(sid, force=force)
         with self._lock:
             if force and res:
+                self._manual_preview_ofp = True
+                self.config.update({"closed_ofp_sig": ""})
                 self._resume_from_standby()
             self._cached_state_ts = 0.0
         return res
@@ -580,7 +589,14 @@ class FlightStateTracker:
         wall_utc = dt.datetime.now(dt.timezone.utc)
 
         with self._lock:
-            if self._check_standby_resume(snap, ofp):
+            tel = snap.get("telemetry") or {}
+            has_override = bool(self._override["origin"] or self._override["dest"] or self._override["callsign"])
+            # Stay cleanly in MSFS standby (map only, no stale London->Dubai) when offline unless user explicitly previewed OFP
+            show_standby = (
+                self._check_standby_resume(snap, ofp)
+                or (not tel and not has_override and not self._manual_preview_ofp and not self.trail)
+            )
+            if show_standby:
                 standby_dict = {
                     "timestamp": now,
                     "utc_str": wall_utc.strftime("%H:%M UTC"),
@@ -629,7 +645,6 @@ class FlightStateTracker:
                 self._cached_state_ts = now
                 return standby_dict
 
-            tel = snap.get("telemetry") or {}
             gps = snap.get("gps") or {}
             is_connected = bool(snap.get("connected"))
 
@@ -656,10 +671,11 @@ class FlightStateTracker:
                     raw_cs = f"{pref}{sim_flt}" if (pref and sim_flt) else (sim_flt or sim_airline[:6])
 
             ofp_matches = False
-            if ofp:
+            closed_sig = str(self.config.get("closed_ofp_sig") or "")
+            if ofp and self._ofp_sig(ofp) != closed_sig:
                 orig_ap_ofp = ofp.get("origin") or {}
                 if not tel:
-                    ofp_matches = True
+                    ofp_matches = bool(self._manual_preview_ofp)
                 else:
                     lat = float(tel.get("lat") or 0.0)
                     lon = float(tel.get("lon") or 0.0)
@@ -1027,6 +1043,9 @@ class FlightStateTracker:
             else:
                 self._closed_pos = None
                 self._closed_gs = 0.0
-            self._closed_ofp_sig = self._ofp_sig(ofp_now)
+            closed_sig = self._ofp_sig(ofp_now)
+            self._closed_ofp_sig = closed_sig
+            self._manual_preview_ofp = False
+            self.config.update({"closed_ofp_sig": closed_sig})
             self._cached_state_ts = 0.0
             return saved_meta

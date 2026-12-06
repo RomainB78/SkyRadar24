@@ -24,7 +24,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "close_to_tray": True,
     "autostart_msfs": True,
     "autostart_tray": False,
+    "auto_exit_with_msfs": True,
     "lan_access": True,
+    "closed_ofp_sig": "",
 }
 
 
@@ -101,12 +103,13 @@ class ConfigStore:
         with self._lock:
             for k, v in patch.items():
                 if k in DEFAULT_CONFIG:
-                    if k == "simbrief_id":
+                    if k in ("simbrief_id", "closed_ofp_sig"):
                         self._data[k] = str(v or "").strip()
                     elif k in (
                         "auto_follow", "show_waypoints", "show_great_circle",
                         "show_ai_traffic", "low_vram_mode", "panel_open",
-                        "close_to_tray", "autostart_msfs", "autostart_tray", "lan_access",
+                        "close_to_tray", "autostart_msfs", "autostart_tray",
+                        "auto_exit_with_msfs", "lan_access",
                     ):
                         self._data[k] = bool(v)
                     else:

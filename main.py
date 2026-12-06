@@ -35,6 +35,48 @@ def ensure_single_instance() -> bool:
         return True
 
 
+def is_msfs_running() -> bool:
+    """Fast zero-spawn Win32 check whether FlightSimulator2024.exe or FlightSimulator.exe is active."""
+    try:
+        import ctypes.wintypes as wt
+        TH32CS_SNAPPROCESS = 0x00000002
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wt.DWORD),
+                ("cntUsage", wt.DWORD),
+                ("th32ProcessID", wt.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wt.DWORD),
+                ("cntThreads", wt.DWORD),
+                ("th32ParentProcessID", wt.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wt.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == ctypes.c_void_p(-1).value or snap == -1:
+            return False
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if not k32.Process32FirstW(snap, ctypes.byref(pe)):
+                return False
+            while True:
+                exe_name = (pe.szExeFile or "").lower()
+                if exe_name in ("flightsimulator2024.exe", "flightsimulator.exe"):
+                    return True
+                if not k32.Process32NextW(snap, ctypes.byref(pe)):
+                    break
+            return False
+        finally:
+            k32.CloseHandle(snap)
+    except Exception:
+        return False
+
+
 def find_browser_exe() -> Optional[str]:
     candidates = [
         os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -172,7 +214,8 @@ def launch_native_window(
     )
     tray.show()
 
-    # Keep tray tooltip & autostart checkmark synced every 4s (negligible overhead)
+    # Keep tray tooltip, autostart checkmark & MSFS auto-exit synced cleanly every 1.5s
+    msfs_watch = {"seen": bool(is_msfs_running()), "gone_since": 0.0}
     tip_timer = QTimer(win)
 
     def update_tray_status() -> None:
@@ -196,6 +239,18 @@ def launch_native_window(
         else:
             tray.setToolTip("SkyRadar24 — En attente de MSFS 2024")
         act_autostart.setChecked(is_autostart_enabled())
+
+        sim_conn = bool(ctx.sim.snapshot().get("connected"))
+        if sim_conn or is_msfs_running():
+            msfs_watch["seen"] = True
+            msfs_watch["gone_since"] = 0.0
+        elif msfs_watch["seen"] and bool(ctx.config.get("auto_exit_with_msfs", True)):
+            now = time.time()
+            if msfs_watch["gone_since"] == 0.0:
+                msfs_watch["gone_since"] = now
+            elif (now - msfs_watch["gone_since"]) >= 6.0:
+                tip_timer.stop()
+                do_quit()
 
     tip_timer.timeout.connect(update_tray_status)
     tip_timer.start(1500)

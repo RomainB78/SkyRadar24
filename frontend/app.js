@@ -1551,6 +1551,7 @@
     document.getElementById("inpSimbriefId").value = c.simbrief_id || "";
     document.getElementById("selUnits").value = c.units || "aviation";
     document.getElementById("chkAutostartMsfs").checked = c.autostart_msfs !== false;
+    document.getElementById("chkAutoExitMsfs").checked = c.auto_exit_with_msfs !== false;
     document.getElementById("chkCloseToTray").checked = c.close_to_tray !== false;
     document.getElementById("chkLowVram").checked = c.low_vram_mode !== false;
     document.getElementById("chkLanAccess").checked = c.lan_access !== false;
@@ -1578,6 +1579,7 @@
       simbrief_id: document.getElementById("inpSimbriefId").value.trim(),
       units: document.getElementById("selUnits").value,
       autostart_msfs: document.getElementById("chkAutostartMsfs").checked,
+      auto_exit_with_msfs: document.getElementById("chkAutoExitMsfs").checked,
       close_to_tray: document.getElementById("chkCloseToTray").checked,
       low_vram_mode: document.getElementById("chkLowVram").checked,
       lan_access: document.getElementById("chkLanAccess").checked,
