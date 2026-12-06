@@ -24,6 +24,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "close_to_tray": True,
     "autostart_msfs": True,
     "autostart_tray": False,
+    "lan_access": True,
 }
 
 
@@ -105,7 +106,7 @@ class ConfigStore:
                     elif k in (
                         "auto_follow", "show_waypoints", "show_great_circle",
                         "show_ai_traffic", "low_vram_mode", "panel_open",
-                        "close_to_tray", "autostart_msfs", "autostart_tray",
+                        "close_to_tray", "autostart_msfs", "autostart_tray", "lan_access",
                     ):
                         self._data[k] = bool(v)
                     else:

@@ -90,6 +90,16 @@
   let cachedAcftPhotoKey = "";
   let lastRenderedTrailCount = "";
   let lastChartPointsRef = [];
+  let clientTrail = [];
+  let clientChart = [];
+  let cachedWaypoints = [];
+  let cachedWpSig = "";
+  let isRemoteClient = false;
+
+  const localPrefs = (() => {
+    try { return JSON.parse(localStorage.getItem("skyradar_prefs") || "{}"); }
+    catch (_) { return {}; }
+  })();
 
   // Replay state (Flightradar24 Playback mode)
   const replay = {
@@ -342,6 +352,47 @@
   }
 
   // ==================== RENDERING ENGINE ====================
+  function mergeDeltaAndRender(st) {
+    isRemoteClient = Boolean(st.is_remote);
+    document.body.classList.toggle("is-remote", isRemoteClient);
+
+    if (st.trail_mode === "delta") {
+      if (st.trail_from === clientTrail.length) {
+        if (st.trail && st.trail.length) clientTrail.push(...st.trail);
+      } else {
+        // Out of sync -> re-fetch full state next tick cleanly
+        clientTrail = [];
+      }
+      st.trail = clientTrail;
+    } else {
+      clientTrail = Array.isArray(st.trail) ? st.trail.slice() : [];
+      st.trail = clientTrail;
+    }
+
+    if (st.chart_mode === "delta") {
+      if (st.chart_from === clientChart.length && st.chart && st.chart.length) {
+        clientChart.push(...st.chart);
+      }
+      st.chart = clientChart;
+    } else {
+      clientChart = Array.isArray(st.chart) ? st.chart.slice() : [];
+      st.chart = clientChart;
+    }
+
+    const rt = st.route || {};
+    if (rt.waypoints === null) {
+      rt.waypoints = cachedWaypoints;
+    } else if (Array.isArray(rt.waypoints)) {
+      cachedWaypoints = rt.waypoints;
+      cachedWpSig = rt.wp_sig || "";
+    }
+
+    if (isRemoteClient) {
+      st.config = { ...(st.config || {}), ...localPrefs };
+    }
+    renderState(st);
+  }
+
   function renderState(st) {
     appState = st;
     const cfg = st.config || {};
@@ -846,6 +897,15 @@
 
   // ==================== API ACTIONS ====================
   function saveConfigPatch(patch) {
+    if (isRemoteClient) {
+      Object.assign(localPrefs, patch);
+      try { localStorage.setItem("skyradar_prefs", JSON.stringify(localPrefs)); } catch (_) {}
+      if (appState) {
+        appState.config = { ...(appState.config || {}), ...localPrefs };
+        updateMapObjects(appState, appState.config);
+      }
+      return Promise.resolve();
+    }
     return fetch("/api/config", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -858,10 +918,11 @@
       setTimeout(pollState, 1500);
       return;
     }
-    fetch("/api/state")
+    const qs = `trail_from=${clientTrail.length}&chart_from=${clientChart.length}&wp_sig=${encodeURIComponent(cachedWpSig)}`;
+    fetch(`/api/state?${qs}`)
       .then((r) => r.json())
       .then((st) => {
-        if (!replay.active) renderState(st);
+        if (!replay.active) mergeDeltaAndRender(st);
       })
       .catch(() => {})
       .finally(() => setTimeout(pollState, 1000));
@@ -869,12 +930,15 @@
   window.skyForceSync = () => {
     map.invalidateSize(false);
     lastRenderedTrailCount = "";
+    clientTrail = [];
+    clientChart = [];
+    cachedWpSig = "";
     if (replay.active) {
       renderReplayFrame();
       return;
     }
     fetch("/api/state").then((r) => r.json()).then((st) => {
-      if (!replay.active) renderState(st);
+      if (!replay.active) mergeDeltaAndRender(st);
     }).catch(() => {});
   };
   document.addEventListener("visibilitychange", () => {
@@ -925,6 +989,12 @@
     document.getElementById("historyModal").classList.add("hidden");
     document.getElementById("replayBar").classList.remove("hidden");
     document.getElementById("btnReplayPlayPause").textContent = "⏸";
+    if (window.innerWidth <= 768) {
+      const fp = document.getElementById("flightPanel");
+      const tog = document.getElementById("btnMobileSheetToggle");
+      if (fp) fp.classList.add("mobile-collapsed");
+      if (tog) tog.textContent = "▲";
+    }
 
     lastOrigKey = "";
     lastDestKey = "";
@@ -936,9 +1006,10 @@
 
     // Fit full route quickly if orig/dest exist, else jump to start point
     if (record.origin && record.destination) {
+      const isMob = window.innerWidth <= 768;
       map.fitBounds([[record.origin.lat, record.origin.lon], [record.destination.lat, record.destination.lon]], {
-        paddingTopLeft: [385, 65],
-        paddingBottomRight: [90, 95],
+        paddingTopLeft: isMob ? [25, 65] : [385, 65],
+        paddingBottomRight: isMob ? [25, 165] : [90, 95],
         maxZoom: 11,
       });
       hasInitialCenter = true;
@@ -1406,6 +1477,14 @@
     }
   });
 
+  // Mobile Bottom Sheet Collapse/Expand
+  document.getElementById("btnMobileSheetToggle").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const fp = document.getElementById("flightPanel");
+    const col = fp.classList.toggle("mobile-collapsed");
+    e.target.textContent = col ? "▴" : "▾";
+  });
+
   // Settings Modal
   const settingsModal = document.getElementById("settingsModal");
   document.getElementById("btnSettings").addEventListener("click", () => {
@@ -1415,7 +1494,24 @@
     document.getElementById("chkAutostartMsfs").checked = c.autostart_msfs !== false;
     document.getElementById("chkCloseToTray").checked = c.close_to_tray !== false;
     document.getElementById("chkLowVram").checked = c.low_vram_mode !== false;
+    document.getElementById("chkLanAccess").checked = c.lan_access !== false;
+    const lanUrl = appState?.lan_url || "";
+    document.getElementById("inpLanUrl").value = lanUrl || "Désactivé (localhost uniquement)";
+    document.getElementById("lanUrlBox").classList.toggle("hidden", !lanUrl);
     settingsModal.classList.remove("hidden");
+  });
+  document.getElementById("btnCopyLanUrl").addEventListener("click", () => {
+    const inp = document.getElementById("inpLanUrl");
+    if (!inp.value) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(inp.value).catch(() => { inp.select(); document.execCommand("copy"); });
+    } else {
+      inp.select();
+      document.execCommand("copy");
+    }
+    const b = document.getElementById("btnCopyLanUrl");
+    b.textContent = "Copié ✓";
+    setTimeout(() => { b.textContent = "Copier"; }, 1500);
   });
   document.getElementById("btnCloseSettings").addEventListener("click", () => settingsModal.classList.add("hidden"));
   document.getElementById("btnSaveSettings").addEventListener("click", () => {
@@ -1425,6 +1521,7 @@
       autostart_msfs: document.getElementById("chkAutostartMsfs").checked,
       close_to_tray: document.getElementById("chkCloseToTray").checked,
       low_vram_mode: document.getElementById("chkLowVram").checked,
+      lan_access: document.getElementById("chkLanAccess").checked,
     }).then(() => settingsModal.classList.add("hidden"));
   });
 

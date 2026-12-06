@@ -2,8 +2,14 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f232b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SkyRadar24" />
   <title>SkyRadar24 — MSFS Live Flight Tracker</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/favicon.png" />
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="stylesheet" href="/vendor/leaflet.css" />
   <link rel="stylesheet" href="/styles.css" />
@@ -65,6 +71,7 @@
           <span class="fp-badge-blue" id="fpAcftIcao">---</span>
         </div>
         <div class="fp-actions">
+          <button id="btnMobileSheetToggle" class="icon-btn mobile-only" title="Plier / Déplier la fiche">▾</button>
           <button id="btnCloseFlight" class="icon-btn icon-btn-check" title="Clôturer &amp; archiver ce vol pour commencer un nouveau vol">✓</button>
           <button id="btnEditRoute" class="icon-btn" title="Définir manuellement Départ / Arrivée / Callsign">✎</button>
           <button id="btnMinimizePanel" class="icon-btn" title="Réduire le panneau">✕</button>
@@ -422,7 +429,18 @@
           <input type="checkbox" id="chkLowVram" checked />
           <span>Mode Zéro VRAM (--disable-gpu pour économiser la VRAM de MSFS)</span>
         </label>
-        <div class="modal-hint">La modification du mode VRAM prend effet au redémarrage de SkyRadar24.</div>
+        <label class="chk-row chk-box">
+          <input type="checkbox" id="chkLanAccess" checked />
+          <span>Rendre la carte accessible sur mon Wi-Fi (téléphone / tablette)</span>
+        </label>
+        <div class="lan-box" id="lanUrlBox">
+          <span class="fld-lbl">Lien téléphone (même Wi-Fi)</span>
+          <div class="lan-row">
+            <input id="inpLanUrl" class="fld-inp lan-inp" type="text" readonly />
+            <button id="btnCopyLanUrl" type="button" class="btn-secondary">Copier</button>
+          </div>
+        </div>
+        <div class="modal-hint">Les changements VRAM / accès Wi-Fi prennent effet au redémarrage de SkyRadar24.</div>
       </div>
       <div class="modal-foot">
         <button id="btnSaveSettings" class="btn-primary">Enregistrer</button>

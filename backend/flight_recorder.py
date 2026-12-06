@@ -175,6 +175,9 @@ class FlightStateTracker:
         self._session_path = os.path.join(get_app_data_dir(), "active_flight.json")
         self._last_session_save = 0.0
         self._restored_attempted = False
+        self._cached_state: Optional[Dict[str, Any]] = None
+        self._cached_state_ts: float = 0.0
+        self._wp_hash: str = ""
         self._running = False
         self._bg_thread: Optional[threading.Thread] = None
 
@@ -279,15 +282,18 @@ class FlightStateTracker:
                 "dest": (dest or "").strip().upper(),
                 "callsign": (callsign or "").strip().upper(),
             }
+            self._cached_state_ts = 0.0
 
     def clear_override(self) -> None:
         with self._lock:
             self._override = {"origin": "", "dest": "", "callsign": ""}
+            self._cached_state_ts = 0.0
 
     def clear_trail(self) -> None:
         with self._lock:
             self.trail.clear()
             self._chart_points.clear()
+            self._cached_state_ts = 0.0
             self._last_point_ts = 0.0
             self._last_chart_ts = 0.0
             self._flight_start_epoch = None
@@ -311,7 +317,10 @@ class FlightStateTracker:
         sid = self.config.get("simbrief_id", "")
         if not sid:
             return None
-        return self.simbrief.fetch_ofp(sid, force=force)
+        res = self.simbrief.fetch_ofp(sid, force=force)
+        with self._lock:
+            self._cached_state_ts = 0.0
+        return res
 
     def _schedule_adsbdb(self, callsign: str) -> None:
         cs = "".join(c for c in (callsign or "").upper() if c.isalnum())
@@ -494,12 +503,16 @@ class FlightStateTracker:
             if len(self._chart_points) > 240:
                 self._chart_points = self._chart_points[::2]
 
-    def build_state(self) -> Dict[str, Any]:
+    def build_state(self, force: bool = False) -> Dict[str, Any]:
         self._maybe_refresh_simbrief_bg()
+        now = time.time()
+        with self._lock:
+            if not force and self._cached_state is not None and (now - self._cached_state_ts) < 0.85:
+                return self._cached_state
+
         snap = self.sim.snapshot()
         ofp = self.simbrief.get_cached_ofp()
         cfg = self.config.get_all()
-        now = time.time()
         wall_utc = dt.datetime.now(dt.timezone.utc)
 
         with self._lock:
@@ -760,7 +773,8 @@ class FlightStateTracker:
                 "gps_wp_dist_nm": round(float(gps.get("gps_wp_dist_nm") or 0.0), 1) if gps.get("gps_active") else None,
             }
 
-            return {
+            wp_sig = f"{orig_icao}>{dest_icao}:{len(waypoints)}"
+            state_dict = {
                 "timestamp": now,
                 "utc_str": sim_utc.strftime("%H:%M UTC") + (" (SIM)" if is_custom_time else ""),
                 "sim": {
@@ -789,6 +803,7 @@ class FlightStateTracker:
                     "rem_str": rem_str,
                     "times": times_block,
                     "waypoints": waypoints,
+                    "wp_sig": wp_sig,
                     "meta": ofp_meta,
                     "override_active": bool(self._override["origin"] or self._override["dest"] or self._override["callsign"]),
                     "simbrief_ready": bool(ofp),
@@ -798,6 +813,51 @@ class FlightStateTracker:
                 "ai_aircraft": snap.get("ai_aircraft") or [],
                 "config": cfg,
             }
+            self._cached_state = state_dict
+            self._cached_state_ts = now
+            return state_dict
+
+    def build_client_state(
+        self,
+        trail_from: int = -1,
+        known_wp_sig: str = "",
+        chart_from: int = -1,
+    ) -> Dict[str, Any]:
+        """Return full or tiny incremental delta payload to minimize LAN Wi-Fi traffic & CPU."""
+        base = self.build_state()
+        full_trail = base["trail"]
+        full_chart = base["chart"]
+        rt = base["route"]
+
+        # Keep full response when requested without delta parameters
+        if trail_from < 0 and not known_wp_sig and chart_from < 0:
+            return dict(base)
+
+        out = dict(base)
+        if 0 <= trail_from <= len(full_trail):
+            out["trail"] = full_trail[trail_from:]
+            out["trail_mode"] = "delta"
+            out["trail_from"] = trail_from
+            out["trail_total"] = len(full_trail)
+        else:
+            out["trail_mode"] = "full"
+            out["trail_total"] = len(full_trail)
+
+        if 0 <= chart_from <= len(full_chart):
+            out["chart"] = full_chart[chart_from:]
+            out["chart_mode"] = "delta"
+            out["chart_from"] = chart_from
+            out["chart_total"] = len(full_chart)
+        else:
+            out["chart_mode"] = "full"
+            out["chart_total"] = len(full_chart)
+
+        if known_wp_sig and known_wp_sig == rt.get("wp_sig"):
+            rt_copy = dict(rt)
+            rt_copy["waypoints"] = None  # client keeps cached waypoints cleanly!
+            out["route"] = rt_copy
+
+        return out
 
     def build_replay_snapshot(self) -> Dict[str, Any]:
         """Build a self-contained replay record from the currently active flight."""

@@ -303,10 +303,16 @@ def main() -> int:
     prune_tile_cache_async()
     threading.Thread(target=lambda: tracker.trigger_simbrief_refresh(force=False), daemon=True).start()
 
-    srv, port = start_local_server(ctx, preferred_port=int(args.port or 17424))
+    srv, port = start_local_server(
+        ctx,
+        preferred_port=int(args.port or 17424),
+        bind_all=bool(cfg.get("lan_access", True)),
+    )
     url = f"http://127.0.0.1:{port}/"
     if sys.stdout:
         print(f"SKYRADAR24_URL={url}", flush=True)
+        if ctx.lan_url:
+            print(f"SKYRADAR24_LAN_URL={ctx.lan_url}", flush=True)
 
     low_vram = bool(cfg.get("low_vram_mode", True))
     start_mode = "tray" if args.tray else ("minimized" if args.from_msfs else "normal")

@@ -1245,3 +1245,142 @@ html, body {
   flex-shrink: 0;
 }
 
+.mobile-only { display: none; }
+
+.lan-box {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.lan-row { display: flex; gap: 6px; align-items: center; }
+.lan-inp { text-transform: none !important; font-family: Consolas, monospace; font-size: 12px !important; background: #fff; }
+
+/* Read-only mode when opened from phone/tablet on LAN */
+body.is-remote #btnEditRoute,
+body.is-remote #btnCloseFlight,
+body.is-remote #flightCompleteBanner,
+body.is-remote #btnSettings,
+body.is-remote #btnArchiveCurrentModal,
+body.is-remote #btnSetAsOrig,
+body.is-remote #btnSetAsDest,
+body.is-remote #btnClearTrail,
+body.is-remote #btnSimBriefSync,
+body.is-remote .btn-hist-del {
+  display: none !important;
+}
+
+/* ==================== MOBILE COMPANION RESPONSIVE UI ==================== */
+@media (max-width: 768px) {
+  .mobile-only { display: flex; }
+
+  .topbar {
+    height: 44px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .brand { font-size: 13px; padding: 2px 3px; gap: 4px; }
+  .radar-dot { width: 9px; height: 9px; }
+  .top-clock { display: none; }
+  .sim-pill {
+    padding: 3px 6px;
+    font-size: 9.5px;
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .top-exit-btn {
+    padding: 3px 6px;
+    font-size: 9.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  #btnHistory { padding: 0 7px; font-size: 11px; }
+  #btnHistory span:last-child { display: none; }
+  .search-wrap { flex: 1; min-width: 90px; width: auto; max-width: none; }
+  .search-wrap input { height: 28px; font-size: 11px; }
+
+  #btnMobileSheetToggle {
+    width: 26px;
+    height: 22px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 5px;
+    font-size: 13px;
+  }
+
+  .left-panel {
+    top: auto;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    width: auto;
+    max-height: 48vh;
+    border-radius: 12px;
+    z-index: 910;
+  }
+  .airport-panel {
+    max-height: 66vh;
+  }
+  .left-panel.mobile-collapsed {
+    max-height: none;
+  }
+  .left-panel.mobile-collapsed .fp-body-scroll {
+    display: none;
+  }
+
+  .fp-hero { height: 82px; }
+  .ap-code { font-size: 22px; }
+
+  .right-dock {
+    top: 52px;
+    right: 8px;
+    gap: 4px;
+  }
+  .dock-btn {
+    width: 42px;
+    padding: 5px 2px;
+    font-size: 14px;
+  }
+  .dock-compact { height: 30px; font-size: 16px; }
+  .dock-lbl { font-size: 8.5px; }
+
+  .popover-card {
+    right: 56px;
+    top: 52px;
+    width: 225px;
+  }
+
+  .alt-legend {
+    top: 52px;
+    left: 8px;
+    right: auto;
+    bottom: auto;
+    width: 165px;
+    padding: 4px 7px;
+  }
+  .alt-leg-title { display: none; }
+  .alt-stops { font-size: 8.5px; }
+
+  .reopen-chip {
+    top: 84px;
+    left: 8px;
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+
+  .replay-bar {
+    left: 6px;
+    right: 6px;
+    bottom: 72px;
+    z-index: 905;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .replay-slider { min-width: 140px; }
+}
+

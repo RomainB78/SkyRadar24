@@ -6,6 +6,27 @@
 - **Tracé dégradé par altitude** : Blanc (sol/roulage) → Jaune (décollage) → Vert → Cyan → Bleu → Violet (`FL380+`), sans points parasites et fluide au zoom.
 - **Météo aéroports (METAR & TAF)** : fiche Flightradar24 cliquable sur le Départ, l'Arrivée ou n'importe quel aéroport mondial (29 306 aéroports OACI/IATA embarqués).
 - **Mode arrière-plan (Zone de notification) & Replay** : réduit dans le tray Windows comme Volanta tout en enregistrant 100 % du vol, avec clôture/archivage en fin de vol et mode **Replay** type Flightradar24 (`×1` à `×120`).
+- **Compagnon Wi-Fi LAN (Téléphone / Tablette)** : accessible directement depuis votre navigateur mobile sur le réseau local sans aucune application à installer ni impact perceptible sur les FPS/RAM du PC.
+
+---
+
+## Accès téléphone / tablette sur votre Wi-Fi local
+
+1. Lancez **SkyRadar24** sur le PC MSFS (même réduit dans la zone de notification en arrière-plan).
+2. Ouvrez **⚙ Régl.** en bas à droite sur le PC pour copier le lien exact affiché (par exemple `http://192.168.1.15:17424/`), ou saisissez directement cette adresse dans Safari / Chrome sur votre téléphone connecté au **même Wi-Fi**.
+3. *(Optionnel)* Utilisez **« Sur l'écran d'accueil »** (iOS/Android) pour ouvrir SkyRadar24 en plein écran comme une vraie application mobile, avec tiroir inférieur rétractable (`▾`).
+
+> **Zéro perte de performance & sécurité LAN :**
+> - Le serveur PC partage un snapshot mis en cache (`1 Hz`) et n'envoie au téléphone que les **nouveaux points GPS** (`delta`) — soit environ ~400 octets/s et pratiquement **0 % de CPU/RAM supplémentaire**.
+> - Pour éviter toute fausse manipulation depuis un appareil externe, les visiteurs Wi-Fi sont en **lecture seule** (la clôture de vol, les réglages PC et la réinitialisation restent réservés au PC ; chaque appareil conserve ses propres réglages locaux de carte).
+> - Cette option est activable/désactivable dans **⚙ Régl. → Partager sur mon Wi-Fi local (téléphone / tablette)**.
+
+> **Si le téléphone n'arrive pas à charger la page (Pare-feu Windows) :**
+> 1. Lors du premier lancement, acceptez la fenêtre **Sécurité Windows → Autoriser l'accès** pour `SkyRadar24.exe`.
+> 2. Ou passez votre profil Wi-Fi Windows en **Réseau privé** (*Paramètres Windows → Réseau et Internet → Wi-Fi → Propriétés → Privé*), puis autorisez le port TCP `17424` si besoin en PowerShell Administrateur :
+>    ```powershell
+>    New-NetFirewallRule -DisplayName "SkyRadar24 LAN Wi-Fi" -Direction Inbound -Protocol TCP -LocalPort 17424 -Action Allow -Profile Any
+>    ```
 
 ---
 

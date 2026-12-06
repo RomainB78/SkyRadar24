@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import socket
 import threading
 import time
 import urllib.parse
@@ -186,7 +187,29 @@ class AppContext:
         self.client_seen = False
         self.shutdown_requested = False
         self.restore_requested = False
+        self.lan_url = ""
         self._lock = threading.RLock()
+
+
+def get_lan_ip() -> str:
+    """Detect primary LAN Wi-Fi/Ethernet IPv4 via non-sending UDP route lookup."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.2)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        host_ip = socket.gethostbyname(socket.gethostname())
+        if host_ip and not host_ip.startswith("127."):
+            return host_ip
+    except Exception:
+        pass
+    return "127.0.0.1"
 
 
 class SkyRadarRequestHandler(BaseHTTPRequestHandler):
@@ -197,6 +220,10 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         # Silence noisy stdout logging in packaged desktop app
         return
+
+    def _is_local_client(self) -> bool:
+        ip = (self.client_address[0] if self.client_address else "") or ""
+        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -241,6 +268,18 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
 
+        if path == "/manifest.json":
+            self._send_json({
+                "name": "SkyRadar24 — Live Flight Tracker",
+                "short_name": "SkyRadar24",
+                "start_url": "/",
+                "display": "standalone",
+                "background_color": "#1f232b",
+                "theme_color": "#1f232b",
+                "icons": [{"src": "/favicon.png", "sizes": "256x256", "type": "image/png"}],
+            })
+            return
+
         if path == "/" or not path.startswith(("/api/", "/tiles/")):
             self._serve_static("index.html" if path == "/" else path)
             return
@@ -268,11 +307,31 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/state":
-            with self.ctx._lock:
-                self.ctx.last_heartbeat = time.time()
-                self.ctx.client_seen = True
-                self.ctx.shutdown_requested = False
-            self._send_json(self.ctx.tracker.build_state())
+            is_local = self._is_local_client()
+            if is_local:
+                with self.ctx._lock:
+                    self.ctx.last_heartbeat = time.time()
+                    self.ctx.client_seen = True
+                    self.ctx.shutdown_requested = False
+
+            try:
+                t_from = int(qs.get("trail_from", ["-1"])[0])
+            except Exception:
+                t_from = -1
+            try:
+                c_from = int(qs.get("chart_from", ["-1"])[0])
+            except Exception:
+                c_from = -1
+            wp_sig = (qs.get("wp_sig", [""])[0]).strip()
+
+            payload = self.ctx.tracker.build_client_state(
+                trail_from=t_from,
+                known_wp_sig=wp_sig,
+                chart_from=c_from,
+            )
+            payload["is_remote"] = not is_local
+            payload["lan_url"] = self.ctx.lan_url
+            self._send_json(payload)
             return
 
         if path.startswith("/api/airport/"):
@@ -331,6 +390,9 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self) -> None:
+        if not self._is_local_client():
+            self._send_json({"error": "Action réservée au PC hôte (mode compagnon lecture seule)."}, status=403)
+            return
         path = urllib.parse.urlparse(self.path).path
         body = self._read_json_body()
 
@@ -412,22 +474,37 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
-def start_local_server(ctx: AppContext, preferred_port: int = 17424) -> Tuple[ThreadingHTTPServer, int]:
+def start_local_server(
+    ctx: AppContext,
+    preferred_port: int = 17424,
+    bind_all: bool = True,
+) -> Tuple[ThreadingHTTPServer, int]:
     class BoundHandler(SkyRadarRequestHandler):
         pass
     BoundHandler.ctx = ctx
 
+    host = "0.0.0.0" if bind_all else "127.0.0.1"
     server: Optional[ThreadingHTTPServer] = None
     for port in (preferred_port, 0):
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", port), BoundHandler)
+            server = ThreadingHTTPServer((host, port), BoundHandler)
             break
         except OSError:
             continue
+    if server is None and bind_all:
+        # Safe localhost fallback if 0.0.0.0 ever blocked by strict policy
+        for port in (preferred_port, 0):
+            try:
+                server = ThreadingHTTPServer(("127.0.0.1", port), BoundHandler)
+                bind_all = False
+                break
+            except OSError:
+                continue
     if server is None:
         raise RuntimeError("Impossible de démarrer le serveur local")
 
     actual_port = int(server.server_address[1])
+    ctx.lan_url = f"http://{get_lan_ip()}:{actual_port}/" if bind_all else ""
     t = threading.Thread(target=server.serve_forever, name="SkyRadarHTTP", daemon=True)
     t.start()
     return server, actual_port
