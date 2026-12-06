@@ -433,7 +433,7 @@
     }
     document.getElementById("chkWaypoints").checked = cfg.show_waypoints !== false;
     document.getElementById("chkGreatCircle").checked = cfg.show_great_circle !== false;
-    document.getElementById("chkAiTraffic").checked = cfg.show_ai_traffic !== false;
+    document.getElementById("chkAiTraffic").checked = cfg.show_ai_traffic === true;
     if (cfg.auto_follow !== undefined) {
       autoFollow = Boolean(cfg.auto_follow);
       document.getElementById("btnRecenter").classList.toggle("active", autoFollow);
@@ -683,7 +683,7 @@
 
     // Nearby MSFS / FSLTL AI Traffic
     aiTrafficGroup.clearLayers();
-    if (cfg.show_ai_traffic !== false && Array.isArray(st.ai_aircraft)) {
+    if (cfg.show_ai_traffic === true && Array.isArray(st.ai_aircraft)) {
       st.ai_aircraft.forEach((ai) => {
         const m = L.marker([ai.lat, ai.lon], {
           icon: makePlaneIcon(ai.hdg || 0, ai.callsign, false, false),

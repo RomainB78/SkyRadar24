@@ -18,7 +18,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "auto_follow": True,
     "show_waypoints": True,
     "show_great_circle": True,
-    "show_ai_traffic": True,
+    "show_ai_traffic": False,
     "low_vram_mode": True,
     "panel_open": True,
     "close_to_tray": True,

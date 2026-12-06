@@ -292,7 +292,7 @@ def main() -> int:
         set_autostart(True, bool(cfg.get("autostart_tray", False)))
 
     sim = SimConnectReader()
-    sim.set_ai_enabled(bool(cfg.get("show_ai_traffic", True)))
+    sim.set_ai_enabled(bool(cfg.get("show_ai_traffic", False)))
     airports = AirportWeatherService()
     simbrief = SimBriefService()
     tracker = FlightStateTracker(cfg, sim, airports, simbrief)

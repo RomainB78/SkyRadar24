@@ -224,7 +224,7 @@ class SimConnectReader:
         self._gps: Dict[str, Any] = {}
         self._ai_raw: List[Dict[str, Any]] = []
         self._ai_snapshot: List[Dict[str, Any]] = []
-        self._want_ai = True
+        self._want_ai = False
 
         self._demo = DemoState()
         self._running = False

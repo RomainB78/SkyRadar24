@@ -399,7 +399,7 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/config":
             updated = self.ctx.config.update(body)
             if "show_ai_traffic" in body:
-                self.ctx.sim.set_ai_enabled(bool(updated.get("show_ai_traffic", True)))
+                self.ctx.sim.set_ai_enabled(bool(updated.get("show_ai_traffic", False)))
             if "simbrief_id" in body:
                 self.ctx.tracker.trigger_simbrief_refresh(force=True)
             if "autostart_msfs" in body or "autostart_tray" in body:
