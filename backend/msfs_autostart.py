@@ -54,7 +54,7 @@ def is_autostart_enabled() -> bool:
     return False
 
 
-def set_autostart(enabled: bool, start_in_tray: bool = False) -> bool:
+def set_autostart(enabled: bool, start_in_tray: bool = True) -> bool:
     p = get_msfs_exe_xml_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
     exe_path = get_launch_exe_path()
@@ -85,7 +85,7 @@ def set_autostart(enabled: bool, start_in_tray: bool = False) -> bool:
             ET.SubElement(addon, "Name").text = ADDON_NAME
             ET.SubElement(addon, "Disabled").text = "False"
             ET.SubElement(addon, "Path").text = exe_path
-            cmd_args = "--tray" if start_in_tray else "--from-msfs"
+            cmd_args = "--from-msfs --tray" if start_in_tray else "--from-msfs"
             if exe_path.lower().endswith("python.exe") or exe_path.lower().endswith("pythonw.exe"):
                 main_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
                 cmd_args = f'"{main_py}" {cmd_args}'

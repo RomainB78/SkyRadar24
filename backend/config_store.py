@@ -23,7 +23,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "panel_open": True,
     "close_to_tray": True,
     "autostart_msfs": True,
-    "autostart_tray": False,
+    "autostart_tray": True,
     "auto_exit_with_msfs": True,
     "lan_access": True,
     "closed_ofp_sig": "",

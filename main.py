@@ -94,6 +94,7 @@ def launch_native_window(
     ctx: AppContext,
     start_mode: str = "normal",
     low_vram: bool = True,
+    silent_tray: bool = False,
 ) -> int:
     """Launch ultra-light single-process PyQt6 window with Volanta-style System Tray persistence."""
     if low_vram:
@@ -187,7 +188,7 @@ def launch_native_window(
     act_autostart.setChecked(is_autostart_enabled())
 
     def on_toggle_autostart(checked: bool) -> None:
-        ok = set_autostart(checked, bool(ctx.config.get("autostart_tray", False)))
+        ok = set_autostart(checked, bool(ctx.config.get("autostart_tray", True)))
         if ok:
             ctx.config.update({"autostart_msfs": checked})
         act_autostart.setChecked(is_autostart_enabled())
@@ -257,7 +258,8 @@ def launch_native_window(
 
     if start_mode == "tray":
         win.hide()
-        tray.showMessage("SkyRadar24 démarré", "Suivi de vol actif en arrière-plan.", QSystemTrayIcon.MessageIcon.Information, 2500)
+        if not silent_tray:
+            tray.showMessage("SkyRadar24 démarré", "Suivi de vol actif en arrière-plan.", QSystemTrayIcon.MessageIcon.Information, 2500)
     elif start_mode == "minimized":
         win.showMinimized()
     else:
@@ -344,7 +346,7 @@ def main() -> int:
 
     cfg = ConfigStore()
     if bool(cfg.get("autostart_msfs", True)) and not args.headless:
-        set_autostart(True, bool(cfg.get("autostart_tray", False)))
+        set_autostart(True, bool(cfg.get("autostart_tray", True)))
 
     sim = SimConnectReader()
     sim.set_ai_enabled(bool(cfg.get("show_ai_traffic", False)))
@@ -370,7 +372,7 @@ def main() -> int:
             print(f"SKYRADAR24_LAN_URL={ctx.lan_url}", flush=True)
 
     low_vram = bool(cfg.get("low_vram_mode", True))
-    start_mode = "tray" if args.tray else ("minimized" if args.from_msfs else "normal")
+    start_mode = "tray" if (args.tray or (args.from_msfs and bool(cfg.get("autostart_tray", True)))) else "normal"
     rc = 0
     try:
         if args.headless:
@@ -381,7 +383,13 @@ def main() -> int:
             while True:
                 time.sleep(0.5)
         else:
-            rc = launch_native_window(url, ctx, start_mode=start_mode, low_vram=low_vram)
+            rc = launch_native_window(
+                url,
+                ctx,
+                start_mode=start_mode,
+                low_vram=low_vram,
+                silent_tray=bool(args.from_msfs),
+            )
     except KeyboardInterrupt:
         pass
     finally:

@@ -454,7 +454,7 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
             if "autostart_msfs" in body or "autostart_tray" in body:
                 set_autostart(
                     bool(updated.get("autostart_msfs", True)),
-                    bool(updated.get("autostart_tray", False)),
+                    bool(updated.get("autostart_tray", True)),
                 )
             updated["autostart_msfs"] = is_autostart_enabled()
             self._send_json({"ok": True, "config": updated})
