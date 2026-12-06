@@ -10,7 +10,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from typing import Any, Dict, Optional, Tuple
@@ -188,6 +188,8 @@ class AppContext:
         self.shutdown_requested = False
         self.restore_requested = False
         self.lan_url = ""
+        self.local_ips = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
+        self.lan_logs = deque(maxlen=40)
         self._lock = threading.RLock()
 
 
@@ -212,18 +214,55 @@ def get_lan_ip() -> str:
     return "127.0.0.1"
 
 
+def get_all_local_ips() -> set[str]:
+    """Return loopback + all local interface IPs so the host PC stays local even via LAN IP."""
+    ips = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", get_lan_ip()}
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None):
+            addr = info[4][0]
+            if addr:
+                ips.add(addr.split("%")[0])
+    except Exception:
+        pass
+    return ips
+
+
 class SkyRadarRequestHandler(BaseHTTPRequestHandler):
     """HTTP handler serving static frontend, cached tiles, and JSON endpoints."""
 
     ctx: AppContext  # injected on subclass dynamically
+    protocol_version = "HTTP/1.1"
+
+    def setup(self) -> None:
+        super().setup()
+        try:
+            self.connection.settimeout(12.0)
+        except Exception:
+            pass
+
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
+            pass
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        # Silence noisy stdout logging in packaged desktop app
-        return
+        # Record compact non-loopback or error entries in memory for LAN troubleshooting
+        try:
+            ip = (self.client_address[0] if self.client_address else "") or ""
+            msg = fmt % args if args else str(fmt)
+            if ip not in self.ctx.local_ips or " 4" in msg or " 5" in msg or "code " in msg:
+                self.ctx.lan_logs.append(f"{time.strftime('%H:%M:%S')} {ip} {msg}")
+        except Exception:
+            pass
+
+    def log_error(self, fmt: str, *args: Any) -> None:
+        self.log_message(fmt, *args)
 
     def _is_local_client(self) -> bool:
         ip = (self.client_address[0] if self.client_address else "") or ""
-        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
+        norm = ip[7:] if ip.startswith("::ffff:") else ip
+        return ip in self.ctx.local_ips or norm in self.ctx.local_ips
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -379,6 +418,14 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Vol introuvable"}, status=404)
             return
 
+        if path == "/api/debug/lan" and self._is_local_client():
+            self._send_json({
+                "local_ips": sorted(self.ctx.local_ips),
+                "lan_url": self.ctx.lan_url,
+                "recent_events": list(self.ctx.lan_logs),
+            })
+            return
+
         if path == "/api/heartbeat":
             with self.ctx._lock:
                 self.ctx.last_heartbeat = time.time()
@@ -390,10 +437,10 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self) -> None:
-        if not self._is_local_client():
+        path = urllib.parse.urlparse(self.path).path
+        if not self._is_local_client() and path != "/api/flight/close":
             self._send_json({"error": "Action réservée au PC hôte (mode compagnon lecture seule)."}, status=403)
             return
-        path = urllib.parse.urlparse(self.path).path
         body = self._read_json_body()
 
         if path == "/api/config":
@@ -474,11 +521,20 @@ class SkyRadarRequestHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
+class SkyRadarHTTPServer(ThreadingHTTPServer):
+    """High-backlog threaded HTTP server so burst mobile tile/asset requests never drop."""
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 64
+
+
 def start_local_server(
     ctx: AppContext,
     preferred_port: int = 17424,
     bind_all: bool = True,
 ) -> Tuple[ThreadingHTTPServer, int]:
+    ctx.local_ips = get_all_local_ips()
+
     class BoundHandler(SkyRadarRequestHandler):
         pass
     BoundHandler.ctx = ctx
@@ -487,7 +543,7 @@ def start_local_server(
     server: Optional[ThreadingHTTPServer] = None
     for port in (preferred_port, 0):
         try:
-            server = ThreadingHTTPServer((host, port), BoundHandler)
+            server = SkyRadarHTTPServer((host, port), BoundHandler)
             break
         except OSError:
             continue
@@ -495,7 +551,7 @@ def start_local_server(
         # Safe localhost fallback if 0.0.0.0 ever blocked by strict policy
         for port in (preferred_port, 0):
             try:
-                server = ThreadingHTTPServer(("127.0.0.1", port), BoundHandler)
+                server = SkyRadarHTTPServer(("127.0.0.1", port), BoundHandler)
                 bind_all = False
                 break
             except OSError:

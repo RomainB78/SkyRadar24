@@ -34,6 +34,10 @@ html, body {
 
 #map {
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   z-index: 1;
   background: #678079;
@@ -1268,14 +1272,9 @@ html, body {
 .lan-row { display: flex; gap: 6px; align-items: center; }
 .lan-inp { text-transform: none !important; font-family: Consolas, monospace; font-size: 12px !important; background: #fff; }
 
-/* Read-only mode when opened from phone/tablet on LAN */
+/* Read-only mode when opened from phone/tablet on LAN (flight closure remains accessible!) */
 body.is-remote #btnEditRoute,
-body.is-remote #btnCloseFlight,
-body.is-remote #btnCloseFlightTop,
-body.is-remote .fp-footer-actions,
-body.is-remote #flightCompleteBanner,
 body.is-remote #btnSettings,
-body.is-remote #btnArchiveCurrentModal,
 body.is-remote #btnSetAsOrig,
 body.is-remote #btnSetAsDest,
 body.is-remote #btnClearTrail,

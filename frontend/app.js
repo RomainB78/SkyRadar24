@@ -1424,7 +1424,7 @@
 
   // Flight Closure, History & Replay Controls
   function handleManualCloseFlight() {
-    if (replay.active || isRemoteClient) return;
+    if (replay.active) return;
     const ptsCount = Array.isArray(clientTrail) ? clientTrail.length : 0;
     if (ptsCount >= 2) {
       if (confirm("Clôturer et archiver ce vol dans votre historique (la carte repartira à zéro pour le vol suivant) ?")) {
