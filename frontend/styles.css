@@ -1316,15 +1316,17 @@ body.is-remote .btn-hist-del {
   .topbar {
     height: calc(var(--topbar-h) + var(--sat));
     padding: var(--sat) calc(8px + var(--sar)) 0 calc(8px + var(--sal));
-    gap: 6px;
+    gap: 5px;
+    overflow: hidden;
   }
-  .brand { font-size: 13px; padding: 2px 3px; gap: 4px; }
+  .topbar-spacer { display: none; }
+  .brand { font-size: 13px; padding: 2px 3px; gap: 4px; flex-shrink: 0; }
   .radar-dot { width: 9px; height: 9px; }
   .top-clock { display: none; }
   .sim-pill {
     padding: 3px 6px;
-    font-size: 9.5px;
-    max-width: 112px;
+    font-size: 9px;
+    max-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1335,12 +1337,12 @@ body.is-remote .btn-hist-del {
     white-space: nowrap;
     flex-shrink: 0;
   }
-  #btnCloseFlightTop { padding: 0 7px; font-size: 11px; }
-  #btnCloseFlightTop span:last-child { display: none; }
-  #btnHistory { padding: 0 7px; font-size: 11px; }
-  #btnHistory span:last-child { display: none; }
-  .search-wrap { flex: 1; min-width: 90px; width: auto; max-width: none; }
-  .search-wrap input { height: 28px; font-size: 11px; }
+  #btnCloseFlightTop, #btnHistory, #btnSimBriefSync { padding: 0 7px; font-size: 11px; height: 28px; flex-shrink: 0; }
+  #btnCloseFlightTop span:last-child,
+  #btnHistory span:last-child,
+  #btnSimBriefSync span:last-child { display: none; }
+  .search-wrap { flex: 1; min-width: 60px; width: 0; max-width: none; }
+  .search-wrap input { height: 28px; font-size: 11px; padding: 0 24px 0 8px; }
 
   #btnMobileSheetToggle {
     width: 26px;
