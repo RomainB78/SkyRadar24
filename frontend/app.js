@@ -1701,4 +1701,35 @@
       navigator.sendBeacon("/api/window-closed", "{}");
     } catch (_) {}
   });
+
+  // Fallback safe-area offset when pinned as iOS Home Screen WebApp on notched / Dynamic Island iPhones
+  function syncIosSafeAreaFallback() {
+    const root = document.documentElement;
+    const tb = document.querySelector(".topbar");
+    const isStandalone = window.navigator.standalone === true ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    const isIos = /iPhone|iPod/i.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (!isStandalone || !isIos || !tb) {
+      root.style.removeProperty("--sat-fallback");
+      root.style.removeProperty("--sab-fallback");
+      return;
+    }
+    const portrait = window.innerHeight >= window.innerWidth;
+    const curPadTop = parseFloat(getComputedStyle(tb).paddingTop) || 0;
+    const fullScreenCover = Math.abs((portrait ? window.screen.height : window.screen.width) - window.innerHeight) < 25;
+    if (portrait && fullScreenCover && curPadTop < 40 && window.screen.height >= 812) {
+      root.style.setProperty("--sat-fallback", "62px");
+      root.style.setProperty("--sab-fallback", "28px");
+    } else {
+      root.style.removeProperty("--sat-fallback");
+      root.style.removeProperty("--sab-fallback");
+    }
+    if (typeof map !== "undefined" && map && map.invalidateSize) {
+      setTimeout(() => map.invalidateSize(), 80);
+    }
+  }
+  syncIosSafeAreaFallback();
+  window.addEventListener("resize", syncIosSafeAreaFallback);
+  window.addEventListener("orientationchange", syncIosSafeAreaFallback);
 })();
