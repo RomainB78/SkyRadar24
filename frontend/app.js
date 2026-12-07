@@ -466,10 +466,10 @@
       document.getElementById("btnExitReplay").classList.add("hidden");
       if (sim.connected) {
         pill.classList.add("connected");
-        stTxt.textContent = sim.paused ? "MSFS (PAUSE)" : "MSFS CONNECTÉ";
+        stTxt.textContent = "MSFS CONNECTÉ";
       } else {
         pill.classList.add("disconnected");
-        stTxt.textContent = "EN ATTENTE DE MSFS";
+        stTxt.textContent = "MSFS DÉCONNECTÉ";
       }
     }
 

@@ -161,6 +161,7 @@ class FlightStateTracker:
         self._was_airborne = False
         self._joined_midflight = False
         self._sim_abs_prev: Optional[float] = None
+        self._sim_abs_change_ts: float = 0.0
         self._sim_elapsed_sec: float = 0.0
         self._sim_paused = False
         self._gs_ema: Optional[float] = None
@@ -522,10 +523,14 @@ class FlightStateTracker:
             if self._sim_abs_prev is not None:
                 delta = abs_f - self._sim_abs_prev
                 if delta == 0:
-                    self._sim_paused = True
+                    if self._sim_abs_change_ts > 0 and (now - self._sim_abs_change_ts) >= 3.5:
+                        self._sim_paused = True
                 elif 0.0 < delta <= 30.0:
                     dt_sim = delta
                     self._sim_paused = False
+                    self._sim_abs_change_ts = now
+            else:
+                self._sim_abs_change_ts = now
             self._sim_abs_prev = abs_f
         elif not self._sim_paused and self._last_point_ts > 0:
             dt_sim = min(5.0, max(0.0, now - self._last_point_ts))
@@ -626,10 +631,10 @@ class FlightStateTracker:
                     "timestamp": now,
                     "utc_str": wall_utc.strftime("%H:%M UTC"),
                     "sim": {
-                        "connected": False,
+                        "connected": bool(snap.get("connected")),
                         "standby": True,
                         "sim_name": snap.get("sim_name") or "",
-                        "status_text": "EN ATTENTE DE MSFS",
+                        "status_text": "MSFS CONNECTÉ" if snap.get("connected") else "MSFS DÉCONNECTÉ",
                         "last_error": "",
                         "sim_rate": 1.0,
                         "paused": False,
@@ -951,7 +956,7 @@ class FlightStateTracker:
                 "sim": {
                     "connected": is_connected,
                     "sim_name": snap.get("sim_name") or "",
-                    "status_text": snap.get("status_text") or "EN ATTENTE DE MSFS",
+                    "status_text": "MSFS CONNECTÉ" if is_connected else "MSFS DÉCONNECTÉ",
                     "last_error": snap.get("last_error") or "",
                     "sim_rate": round(float(tel.get("sim_rate") or 1.0), 1) if tel else 1.0,
                     "paused": self._sim_paused,

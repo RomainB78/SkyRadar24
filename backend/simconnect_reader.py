@@ -618,7 +618,7 @@ class SimConnectReader:
                 "demo": False,
                 "demo_scenario": "",
                 "sim_name": self._sim_name,
-                "status_text": "EN ATTENTE DE MSFS" if not self._connected else "MSFS PRÊT",
+                "status_text": "MSFS CONNECTÉ" if self._connected else "MSFS DÉCONNECTÉ",
                 "last_error": self._last_error,
                 "telemetry": {},
                 "gps": {},
